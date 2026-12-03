@@ -34,7 +34,7 @@ for l in "$MOD"/layouts/*.json; do
 done
 
 if have python3; then
-  python3 "$MOD/install-keys.py" "$HERDR/keys.json"
+  python3 "$MOD/install-keys.py" "$MOD/keys.json" "$HERDR/keys.json"
 else
   warn "python3 is missing: skipped merging Herdr keybindings"
 fi

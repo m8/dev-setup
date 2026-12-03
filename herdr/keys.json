@@ -1,0 +1,9 @@
+{
+  "global": {
+    "ctrl-shift-left": "pane.go:left",
+    "ctrl-shift-right": "pane.go:right",
+    "ctrl-shift-up": "pane.go:up",
+    "ctrl-shift-down": "pane.go:down",
+    "alt-,": "mod.open:shortcuts"
+  }
+}
