@@ -6,7 +6,6 @@ import tempfile
 from pathlib import Path
 
 OURS = {
-    "ctrl-space": "mod.open:navigation",
     "ctrl-shift-left": "pane.go:left",
     "ctrl-shift-right": "pane.go:right",
     "ctrl-shift-up": "pane.go:up",
