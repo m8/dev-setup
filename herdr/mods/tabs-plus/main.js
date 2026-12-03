@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
+import { spaces, panes, focused, run, openOverlay, theme, window, shared, layout, settings, nextCommand, checking } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -28,12 +28,42 @@ function label(tab, lead) {
 }
 
 export default class Tabs extends View {
-  init() {
+  init(_props, cx) {
     this.pressed = null;
+    this.closed = false;
     this.scroll = ScrollHandle.new();
     try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
     if (!this.panels || typeof this.panels !== "object" || Array.isArray(this.panels)) this.panels = {};
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
+    if (!checking()) {
+      cx.spawn(async (cx) => {
+        while (!this.closed) {
+          const cmd = await nextCommand();
+          if (this.closed) break;
+          if (cmd.startsWith("go_")) await this.smartGo(cmd.slice(3), cx);
+        }
+      });
+    }
+  }
+
+  async close() {
+    this.closed = true;
+  }
+
+  // Move to an adjacent split pane first; if already at the edge (or single-pane tab),
+  // continue to the previous/next tab (left/right) or space (up/down).
+  async smartGo(dir, cx) {
+    const before = focused();
+    const tabPanes = before?.tab ? panes().filter((p) => p.tab === before.tab) : [];
+    if (tabPanes.length > 1) {
+      run("pane.go", { direction: dir });
+      await cx.sleep(20);
+      if (focused()?.pane !== before?.pane) return;
+    }
+    if (dir === "left") run("tab.prev");
+    else if (dir === "right") run("tab.next");
+    else if (dir === "up") run("space.prev");
+    else if (dir === "down") run("space.next");
   }
 
   // One tab per wheel notch. A touchpad or smooth-scrolling mouse sends many

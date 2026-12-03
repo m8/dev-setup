@@ -5,7 +5,7 @@ import { v_flex, h_flex, Input, InputState } from "gpui-base";
 import { appHome, commands, readTextFile, writeTextFile, props, closeOverlay, theme, notify, checking } from "herdr";
 
 const GROUPS = [
-  ["Panes", /^pane\./],
+  ["Panes", /^pane\.|^tabs-plus\.go_/],
   ["Tabs", /^tab\./],
   ["Spaces", /^space\./],
   ["Agents", /^agent\./],
