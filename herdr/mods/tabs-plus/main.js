@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, setShared, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
+import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -90,15 +90,6 @@ export default class Tabs extends View {
   render() {
     const t = theme();
     const space = spaces().find(p => p.active);
-    // The tab bar also sees terminal changes made by mouse or native Herdr shortcuts.
-    const focus = focused();
-    if (focus?.pane && focus.terminal) {
-      const recent = shared("navigation.recentPanes") ?? [];
-      if (recent[0] !== focus.pane) {
-        const live = new Set(panes().filter(p => p.terminal).map(p => p.pane));
-        setShared("navigation.recentPanes", [focus.pane, ...recent.filter(id => id !== focus.pane && live.has(id))]);
-      }
-    }
     const shown = space?.tabs ?? [];
     const active = shown.findIndex(tab => tab.active);
     const selected = shown[active]?.id;
