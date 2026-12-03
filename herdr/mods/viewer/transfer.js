@@ -1,6 +1,5 @@
-// Copies between this computer and the machines Herdr reaches over ssh, and the local
-// copies the viewer draws from. Nothing is ever overwritten: a taken name gets " (1)".
-import { exec, hc, home, appHome, run, spaces, shared, setShared, writeTextFile } from "herdr";
+// Local copies, remote scp transfers, PDF rendering, and image dimensions for the viewer.
+import { exec, hc, home, appHome, writeTextFile } from "herdr";
 
 const LONG = 600000; // exec's cap: 10 minutes a file
 const SCP = ["-r", "-p", "-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--"];
@@ -12,7 +11,8 @@ const KINDS = {
   pdf: ["pdf"],
   image: ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"],
 };
-/** "pdf", "image" or "text": which viewer shows it. */
+
+/** "pdf", "image" or "text": which view mode renders this file. */
 export function kindOf(path) {
   const ext = extOf(path);
   return Object.keys(KINDS).find((k) => KINDS[k].includes(ext)) ?? "text";
@@ -40,21 +40,7 @@ export async function sshTarget(on) {
   return m.target || m.host;
 }
 
-/** Copies local files and folders into `dir` (on machine `on`, or here). Resolves the names they got. */
-export async function upload(paths, dir, on, progress) {
-  const host = on ? await sshTarget(on) : null, done = [];
-  for (const raw of paths) {
-    const src = raw.replace(/\/+$/, "") || "/";
-    const name = await freeName(dir, base(src), on);
-    progress?.(name);
-    if (host) await must(exec("scp", [...SCP, src, `${host}:${dir}/${name}`], { timeout: LONG }), "scp failed");
-    else await must(exec("cp", ["-R", "--", src, `${dir}/${name}`], { timeout: LONG }), "cp failed");
-    done.push(name);
-  }
-  return done;
-}
-
-/** Copies a file or folder from machine `on` into ~/Downloads. Resolves where it landed. */
+/** Copies a file from machine `on` into ~/Downloads. Resolves where it landed. */
 export async function download(path, on) {
   const dir = `${home()}/Downloads`;
   await exec("mkdir", ["-p", dir]);
@@ -64,7 +50,7 @@ export async function download(path, on) {
 }
 
 // image() draws only files inside the Herdr home, so pages and pictures land here.
-export const CACHE = "data/files-plus/cache";
+export const CACHE = "data/viewer/cache";
 export const cacheDir = () => `${appHome()}/${CACHE}`;
 /** The name image() takes for a file in the cache: relative to the Herdr home. */
 export const shown = (path) => path.startsWith(`${appHome()}/`) ? path.slice(appHome().length + 1) : path;
@@ -102,9 +88,7 @@ export async function localCopy(path, on, key) {
   return out;
 }
 
-/** Replaces a text file's content, here or on machine `on`. The file keeps its mode, and a
- *  link stays a link. The text goes through a file in the cache, so its size has no limit
- *  from a command line. */
+/** Replaces a text file's content, here or on machine `on`. */
 export async function saveText(path, on, text) {
   await ownCache();
   const tmp = `${cacheDir()}/save-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.tmp`;
@@ -113,31 +97,6 @@ export async function saveText(path, on, text) {
     if (on) await must(exec("scp", ["-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", tmp, `${await sshTarget(on)}:${path}`], { timeout: LONG }), "scp failed");
     else await must(exec("cp", ["--", tmp, path], { timeout: LONG }), "Cannot write this file");
   } finally { exec("rm", ["-f", "--", tmp]).catch(() => {}); }
-}
-
-// Which tab shows which file, so a file opens once: { '["machine","/path"]': { space, tab } }.
-// Kept in shared state so other mods that open files here can share it.
-const TABS = "files-plus.tabs", opening = new Set();
-/** Shows the file's tab, or opens one for it. */
-export function openFile(file, on, name, cx) {
-  const key = JSON.stringify([on ?? null, file]), all = spaces(), open = { ...(shared(TABS) ?? {}) };
-  for (const [k, v] of Object.entries(open)) if (!all.find((s) => s.id === v.space)?.tabs.some((t) => t.id === v.tab)) delete open[k];
-  const hit = open[key];
-  if (hit) { run("space.select", { id: hit.space }); run("tab.select", { id: hit.tab }); return; }
-  const space = all.find((s) => s.active);
-  if (opening.has(key) || !space) return;
-  opening.add(key);
-  const before = new Set(space.tabs.map((t) => t.id));
-  run("tab.new", { name: name ?? base(file), mod: "files-plus", props: on ? { file, on } : { file } });
-  // The new tab's id is the one the space didn't have before.
-  cx.spawn(async (cx) => {
-    for (let i = 0; i < 60; i++) {
-      await cx.sleep(50);
-      const fresh = spaces().find((s) => s.id === space.id)?.tabs.find((t) => !before.has(t.id));
-      if (fresh) { setShared(TABS, { ...open, [key]: { space: space.id, tab: fresh.id } }); break; }
-    }
-    opening.delete(key);
-  });
 }
 
 /** Drops cached pages and copies not touched for a week. */
@@ -170,9 +129,8 @@ export async function renderPages(file, prefix, from, to) {
   await must(exec("sh", ["-c", PAGES, "pages", file, prefix, String(from), String(to)], { timeout: LONG }), "Cannot draw this PDF (is poppler-utils installed?)");
 }
 
-// ImageMagick picks a decoder from a file's content, and some of its decoders run other
-// programs (Ghostscript) or read other files. Naming the decoder from the extension keeps
-// a file that only claims to be a picture away from those; SVG goes without a size.
+// ImageMagick picks a decoder from a file's content; naming the decoder from the extension
+// avoids invoking unsafe delegates. SVG goes without a size.
 const CODER = { png: "png", jpg: "jpeg", jpeg: "jpeg", gif: "gif", webp: "webp", bmp: "bmp" };
 
 /** { w, h } of a picture in pixels, or null when ImageMagick isn't there or can't say. */

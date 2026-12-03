@@ -32,4 +32,4 @@ else
   warn "python3 is missing: skipped merging Herdr keybindings"
 fi
 
-have pdftoppm || warn "pdftoppm (poppler-utils) is missing: files-plus PDF preview needs it"
+have pdftoppm || warn "pdftoppm (poppler-utils) is missing: viewer PDF preview needs it"

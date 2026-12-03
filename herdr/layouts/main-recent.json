@@ -1,6 +1,6 @@
 {
   "id": "root",
-  "link_handlers": ["files-plus"],
+  "link_handlers": ["viewer"],
   "cloned_from": {
     "name": "main",
     "version": "0.1.18"
@@ -132,7 +132,7 @@
                       "id": "files",
                       "type": "block",
                       "content": {
-                        "mod": "files-plus"
+                        "mod": "files"
                       }
                     },
                     {
