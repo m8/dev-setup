@@ -1,0 +1,260 @@
+// One file in a tab: a PDF as pages, a picture, or text in an editor that saves (ctrl-s or
+// the Save button). Files on another machine are copied here first (scp), since pages and
+// pictures are drawn from local files; a saved text goes back the same way.
+import { div, image, svg } from "gpui-kit";
+import { v_flex, h_flex, v_virtual_list, Scrollbar, VirtualListScrollHandle, Editor, EditorState } from "gpui-base";
+import { exec, readTextFile, theme, settings, notify, checking, window, closeOverlay } from "herdr";
+import { base, extOf, kindOf, stamp, localCopy, prune, pdfInfo, renderPages, imageSize, cacheDir, shown, download, saveText } from "./transfer.js";
+
+const BATCH = 4, MAX = 500, GAP = 14;
+const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html" };
+let views = 0;
+
+export class Viewer {
+  init(p, cx) {
+    this.file = p.file; this.on = p.on ?? null; this.kind = kindOf(this.file);
+    // Opened by link.js as a floating window: it gets a close button and Esc.
+    this.overlay = p.window ? p.overlay ?? null : null;
+    if (this.overlay) this.handle = cx.focus_handle();
+    this.id = `files-plus-view-${Date.now().toString(36)}-${++views}`; // never a closed tab's id: the list keeps its scroll by id
+    this.zoom = 1; this.size = { width: 900, height: 700 };
+    this.status = this.on ? `Copying from ${this.on}…` : "Loading…";
+    if (checking()) return;
+    cx.spawn(async (cx) => {
+      try { this.show(await this.load(cx)); this.status = null; }
+      catch (e) { this.error = String(e?.message ?? e); }
+      finally { cx.notify(); }
+      this.follow(cx);
+      // PDF pages around the one shown, as the person scrolls; nothing while they read.
+      cx.spawn(async (cx) => {
+        while (!this.closed) {
+          const i = this.ready ? this.wanted() : -1;
+          if (i < 0) { await cx.sleep(250); continue; }
+          try { await this.draw(i); } catch (e) { this.error = String(e?.message ?? e); await cx.sleep(2000); }
+          cx.notify();
+        }
+      });
+    });
+  }
+
+  // Reads the file as it is now and resolves what to show; the view changes only in show().
+  async load(cx) {
+    const { file, on, kind } = this, key = await stamp(file, on);
+    if (kind === "text") {
+      const text = await readTextFile(file, { on });
+      if (text === null) throw new Error("This file is no longer available");
+      if (text.includes("\0")) throw new Error("Binary file · no preview");
+      return { key, text };
+    }
+    prune();
+    if (kind === "image") {
+      const local = await localCopy(file, on, key);
+      return { key, local, dims: await imageSize(local) };
+    }
+    const local = on ? await localCopy(file, on, key) : file;
+    if (!this.ready) { this.status = "Drawing pages…"; cx.notify(); }
+    const info = await pdfInfo(local, MAX), prefix = `${cacheDir()}/${key}`;
+    const ready = new Array(info.dims.length).fill(false);
+    // The pages in view first, so the swap from the old version shows no blank page.
+    const at = Math.min(this.visible ?? 0, ready.length - 1), from = Math.floor(at / BATCH) * BATCH, to = Math.min(from + BATCH, ready.length);
+    await renderPages(local, prefix, from + 1, to);
+    for (let k = from; k < to; k++) ready[k] = true;
+    return { key, local, prefix, ready, count: info.count, dims: info.dims };
+  }
+
+  show(next) {
+    if (next.text !== undefined) {
+      const t = theme(), ext = extOf(this.file) || "txt", big = next.text.length > 400000;
+      const make = (readonly) => EditorState.new({ language: LANG[ext] ?? ext, readonly,
+        value: big ? next.text.slice(0, 400000) + "\n… (file truncated)" : next.text,
+        syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 } });
+      this.saved = next.text;
+      if (this.code && !this.locked && !big) this.code.set_value(next.text); // a reload keeps the editor
+      else { this.code?.release(); this.code = make(big); }
+      // Shown in part, or text the editor would change by itself (line endings): read only,
+      // so a save never writes back less or other than what was there.
+      this.locked = big ? "Too large to edit here" : this.code.value() !== next.text ? "Read only: the editor would change this file's line endings" : null;
+      if (this.locked && !big) { this.code.release(); this.code = make(true); }
+      if (!this.locked) this.code.on("change", (_e, cx) => {
+        const dirty = this.code.value() !== this.saved;
+        if (dirty !== this.dirty) { this.dirty = dirty; cx.notify(); }
+      });
+      this.dirty = false; this.conflict = false;
+    } else {
+      this.scroll ??= VirtualListScrollHandle.new();
+      Object.assign(this, next);
+      if (this.ready) this.visible = Math.min(this.visible ?? 0, this.ready.length - 1);
+    }
+    this.key = next.key; this.error = null;
+  }
+
+  // Reloads when the file changes. A change must hold for two looks in a row, so a
+  // file still being written (a LaTeX build) isn't read half done; the page and zoom stay.
+  follow(cx) {
+    cx.spawn(async (cx) => {
+      let pending = null;
+      while (!this.closed) {
+        await cx.sleep(this.on ? 4000 : 1500);
+        if (this.closed) return;
+        if (window()?.visible === false) continue;
+        let key;
+        try { key = await stamp(this.file, this.on); } catch { continue; }
+        if (key === this.key) { pending = null; if (this.conflict) { this.conflict = false; cx.notify(); } continue; }
+        if (key !== pending) { pending = key; continue; }
+        // Unsaved edits are never replaced: say so and let the person choose.
+        if (this.dirty) { pending = null; if (!this.conflict) { this.conflict = true; cx.notify(); } continue; }
+        try {
+          const next = await this.load(cx);
+          if (this.closed) return;
+          this.show(next); this.status = null;
+          cx.notify();
+        } catch { /* not readable yet: the old view stays, and the next look tries again */ }
+        pending = null;
+      }
+    });
+  }
+
+  // Writes the editor's text to the file. If the file changed since it was read, nothing is
+  // written and the person chooses (overwrite: true is that choice).
+  save(cx, overwrite = false) {
+    if (this.kind !== "text" || this.locked || this.saving || !this.code || (!this.dirty && !overwrite)) return;
+    this.saving = true; cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const text = this.code.value();
+        if (!overwrite && await stamp(this.file, this.on).catch(() => null) !== this.key) { this.conflict = true; return; }
+        await saveText(this.file, this.on, text);
+        this.key = await stamp(this.file, this.on);
+        this.saved = text; this.dirty = this.code.value() !== text; this.conflict = false;
+      } catch (e) { notify({ title: `Cannot save ${base(this.file)}`, body: String(e?.message ?? e), level: "error" }); }
+      finally { this.saving = false; cx.notify(); }
+    });
+  }
+
+  // Drops the edits and shows the file as it is on disk.
+  revert(cx) {
+    cx.spawn(async (cx) => {
+      try { this.show(await this.load(cx)); }
+      catch (e) { notify({ title: `Cannot read ${base(this.file)}`, body: String(e?.message ?? e), level: "error" }); }
+      cx.notify();
+    });
+  }
+
+  // The first page near the shown one that isn't drawn yet: ahead first, then just behind.
+  wanted() {
+    const v = this.visible, n = this.ready.length;
+    for (const i of [v, v + 1, v + 2, v + 3, v + 4, v + 5, v - 1, v - 2]) if (i >= 0 && i < n && !this.ready[i]) return i;
+    return -1;
+  }
+
+  async draw(i) {
+    // Of the version shown when it started: a reload may swap these meanwhile.
+    const { ready, local, prefix } = this;
+    const from = Math.floor(i / BATCH) * BATCH, to = Math.min(from + BATCH, ready.length);
+    await renderPages(local, prefix, from + 1, to);
+    for (let k = from; k < to; k++) ready[k] = true;
+  }
+
+  jump(n) {
+    n = Math.max(1, Math.min(this.ready.length, n));
+    this.visible = n - 1;
+    this.scroll.scroll_to_item(n - 1, "top");
+  }
+
+  close() {
+    this.closed = true;
+    this.code?.release();
+  }
+
+  button(t, id, label, enabled, tip, fn) {
+    return div().id(`${this.id}-${id}`).min_w(24).h(24).px(5).flex().items_center().justify_center().rounded(5)
+      .text_color(enabled ? t.muted : t.dim).tooltip(tip)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()) // a press on a control does not drag the window
+      .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => { fn(cx); cx.notify(); }))
+      .child(label);
+  }
+
+  toolbar(t) {
+    const zi = ZOOMS.indexOf(this.zoom), where = this.file.slice(0, this.file.length - base(this.file).length - 1) || "/";
+    const pdf = this.kind === "pdf" && this.ready, zoomable = !this.status && !this.error && this.kind !== "text" && (pdf || this.dims);
+    const page = (this.visible ?? 0) + 1, last = this.ready?.length ?? 0;
+    return h_flex().h(40).flex_none().px(12).gap(10).items_center().border_b(1).border_color(t.border).text_size(12.5)
+      .child(div().flex_none().max_w(360).truncate().font_semibold().child(`${base(this.file)}${this.dirty ? " •" : ""}`))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`${this.on ? this.on + ":" : ""}${where}`))
+      .when(this.kind === "text" && Boolean(this.locked), (el) => el.child(div().flex_none().text_color(t.dim).child(this.locked)))
+      .when(this.kind === "text" && Boolean(this.conflict), (el) => el.child(h_flex().flex_none().gap(2).items_center()
+        .child(div().px(4).text_color(t.blocked).child("Changed on disk"))
+        .child(this.button(t, "revert", "Reload", true, "Drop my edits and show the file as it is now", (cx) => this.revert(cx)))
+        .child(this.button(t, "overwrite", "Overwrite", !this.saving, "Save my text over the changed file", (cx) => this.save(cx, true)))))
+      .when(this.kind === "text" && !this.locked && !this.conflict && Boolean(this.code), (el) => el.child(
+        this.button(t, "save", this.saving ? "Saving…" : "Save", this.dirty && !this.saving, "Save (ctrl-s)", (cx) => this.save(cx))))
+      .when(Boolean(pdf), (el) => el.child(h_flex().flex_none().gap(2).items_center()
+        .child(this.button(t, "prev", "‹", page > 1, "Previous page", () => this.jump(page - 1)))
+        .child(div().min_w(70).text_center().child(`${page} / ${this.count}`))
+        .child(this.button(t, "next", "›", page < last, "Next page", () => this.jump(page + 1)))))
+      .when(Boolean(zoomable), (el) => el.child(h_flex().flex_none().gap(2).items_center()
+        .child(this.button(t, "out", "−", zi > 0, "Zoom out", () => { this.zoom = ZOOMS[zi - 1]; }))
+        .child(this.button(t, "fit", this.zoom === 1 ? "Fit" : `${Math.round(this.zoom * 100)}%`, this.zoom !== 1, "Back to fit", () => { this.zoom = 1; }))
+        .child(this.button(t, "in", "+", zi < ZOOMS.length - 1, "Zoom in", () => { this.zoom = ZOOMS[zi + 1]; }))))
+      .when(Boolean(this.on), (el) => el.child(this.button(t, "dl", svg("mods/files-plus/download.svg").size(14), true, "Download to ~/Downloads", (cx) => {
+        const { file, on } = this;
+        cx.spawn(async () => {
+          try { notify({ title: `Downloaded ${base(file)}`, body: await download(file, on), level: "success" }); }
+          catch (e) { notify({ title: "Download failed", body: String(e?.message ?? e), level: "error" }); }
+        });
+      })))
+      .when(Boolean(this.local), (el) => el.child(this.button(t, "ext", svg("mods/files-plus/open.svg").size(14), true, "Open with the default app", () => {
+        exec("xdg-open", [this.local]).catch((e) => notify({ title: "Cannot open it", body: String(e?.message ?? e), level: "error" }));
+      })))
+      .when(Boolean(this.overlay), (el) => el.child(this.button(t, "close", "✕", true, "Close (Esc)", () => closeOverlay(this.overlay))));
+  }
+
+  pages(t) {
+    const pane = this.size.width, width = Math.max(160, Math.min(pane, 1100) - 48) * this.zoom;
+    const height = (i) => width * this.dims[i].h / this.dims[i].w;
+    const page = (i) => div().h(height(i) + GAP).w_full().flex().justify_center().pt(GAP)
+      .child(this.ready[i]
+        ? image(shown(`${this.prefix}-${i + 1}.png`)).w(width).h(height(i)).flex_none().rounded(2)
+        : div().w(width).h(height(i)).flex_none().rounded(2).bg(t.surface).flex().items_center().justify_center().text_color(t.dim).child(`Page ${i + 1}`));
+    return v_flex().id(`${this.id}-pdf`).flex_1().min_h(0).relative().bg(t.canvas)
+      // The list says which page is on top as it lays out; a wheel turn redraws the counter.
+      .on_scroll_wheel((_e, cx) => cx.notify())
+      .child(div().id(`${this.id}-x`).size_full().overflow_x_scrollbar()
+        .child(v_flex().min_w(width + 48).h_full()
+          .child(v_virtual_list(this.id, this.ready.length, this.ready.map((_r, i) => height(i) + GAP), (i) => `p${i}`,
+            (range) => { this.visible = range.start; return Array.from({ length: range.end - range.start }, (_, k) => page(range.start + k)); })
+            .track_scroll(this.scroll).flex_1().min_h(0))
+          .when(this.count > MAX, (el) => el.child(div().p(8).text_color(t.dim).child(`Showing the first ${MAX} of ${this.count} pages`)))))
+      .child(Scrollbar.vertical(this.id).viewport_from_layout().absolute().inset_0());
+  }
+
+  picture(t) {
+    if (!this.dims) return div().flex_1().min_h(0).p(16).bg(t.canvas).child(image(shown(this.local)).size_full());
+    const w = Math.max(50, this.size.width - 32), h = Math.max(50, this.size.height - 72);
+    const fit = Math.min(w / this.dims.w, h / this.dims.h, 1) * this.zoom;
+    return div().id(`${this.id}-img`).flex_1().min_h(0).bg(t.canvas).overflow_scrollbar()
+      .child(div().min_w_full().min_h_full().p(16).flex().items_center().justify_center()
+        .child(image(shown(this.local)).w(this.dims.w * fit).h(this.dims.h * fit).flex_none()));
+  }
+
+  render() {
+    const t = theme(), font = settings(), zoom = Number(font.zoom) || 1;
+    return v_flex().id(this.id).size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
+      .on_size_change((size, cx) => { this.size = { width: size.width / zoom, height: size.height / zoom }; cx.notify(); })
+      .when(Boolean(this.overlay), (el) => el.track_focus(this.handle).bg(t.popover).rounded(8).border_1().border_color(t.border).overflow_hidden())
+      .on_key_down((e, cx) => {
+        if (this.overlay && e.key === "escape") { closeOverlay(this.overlay); cx.stop_propagation(); return; }
+        if (e.key !== "s" || !(e.modifiers.control || e.modifiers.platform) || this.kind !== "text") return;
+        this.save(cx); cx.stop_propagation();
+      })
+      .child(this.toolbar(t))
+      .child(div().flex_1().min_h(0).flex().flex_col()
+        .when(Boolean(this.overlay), (el) => el.on_mouse_down("left", (_e, cx) => { this.handle.focus(); cx.stop_propagation(); }))
+        .child(this.error || this.status
+        ? div().p(16).text_color(this.error ? t.ansi1 : t.dim).child(this.error || this.status)
+        : this.kind === "pdf" ? this.pages(t)
+        : this.kind === "image" ? this.picture(t)
+        : Editor.new(this.code).font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0)));
+  }
+}
