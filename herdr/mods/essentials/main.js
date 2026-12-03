@@ -1,7 +1,7 @@
 // Essentials: one unified Herdr mod combining:
 //  1. Fixed-width tab bar (150px uniform tabs)
 //  2. Smart Ctrl+Shift+Arrow navigation (panes first, then tabs/spaces)
-//  3. Floating document viewer when Ctrl-clicking file links (via link.js + viewer.js)
+//  3. Document viewer in a new tab when Ctrl-clicking file links (via link.js + viewer.js)
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, focused, run, openOverlay, theme, window, shared, layout, settings, props, nextCommand, checking } from "herdr";

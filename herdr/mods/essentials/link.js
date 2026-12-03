@@ -1,8 +1,9 @@
 // Ctrl-click on a file path in a terminal: open PDFs, images, and text documents
-// in a floating Herdr window (works for remote SSH terminals too via scp).
-import { exec, openOverlay, home } from "herdr";
-import { extOf } from "./transfer.js";
+// in a tab (reusing an existing tab if that file is already open). Works over SSH via scp.
+import { exec, run, home, spaces, shared, setShared } from "herdr";
+import { base, extOf } from "./transfer.js";
 
+const TABS = "essentials.tabs";
 const PASS_EXT = new Set([
   "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "zst",
   "deb", "rpm", "iso", "dmg", "exe", "appimage",
@@ -26,13 +27,30 @@ export async function handleLink({ link, source }) {
   if (PASS_EXT.has(extOf(file))) return "pass";
   if (!on && (await exec("test", ["-d", file])).code === 0) return "pass";
 
-  openOverlay({
+  const key = JSON.stringify([on, file]);
+  const all = spaces();
+  const open = { ...(shared(TABS) ?? {}) };
+  let pruned = false;
+  for (const [k, v] of Object.entries(open)) {
+    if (!all.find((s) => s.id === v.space)?.tabs.some((t) => t.id === v.tab)) {
+      delete open[k];
+      pruned = true;
+    }
+  }
+  if (pruned) setShared(TABS, open);
+
+  const hit = open[key];
+  if (hit) {
+    run("space.select", { id: hit.space });
+    run("tab.select", { id: hit.tab });
+    return "handled";
+  }
+
+  run("tab.new", {
+    name: base(file),
+    space: source.space,
     mod: "essentials",
-    props: { file, on },
-    kind: "window",
-    key: `essentials-view:${on ?? ""}:${file}`,
-    width: 0.6,
-    height: 0.75,
+    props: on ? { file, on } : { file },
   });
   return "handled";
 }

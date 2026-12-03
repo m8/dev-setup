@@ -1,10 +1,11 @@
-// Floating document viewer opened when Ctrl-clicking a file link in a terminal:
+// Document viewer opened in a tab when Ctrl-clicking a file link in a terminal:
 // PDFs as pages, images with zoom, and text/code in an editable view (ctrl-s or Save).
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, v_virtual_list, Scrollbar, VirtualListScrollHandle, Editor, EditorState } from "gpui-base";
-import { exec, readTextFile, theme, settings, notify, checking, window, closeOverlay } from "herdr";
+import { exec, readTextFile, theme, settings, notify, checking, window, spaces, shared, setShared, closeOverlay } from "herdr";
 import { base, extOf, kindOf, stamp, localCopy, prune, pdfInfo, renderPages, imageSize, cacheDir, shown, download, saveText } from "./transfer.js";
 
+const TABS = "essentials.tabs";
 const BATCH = 4, MAX = 500, GAP = 14;
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html" };
@@ -22,6 +23,14 @@ export class Viewer {
     this.size = { width: 900, height: 700 };
     this.status = this.file ? (this.on ? `Copying from ${this.on}…` : "Loading…") : "No file selected";
     if (checking() || !this.file) return;
+    if (!this.overlay) {
+      const sp = spaces().find((s) => s.active);
+      const tab = sp?.tabs.find((t) => t.active);
+      if (sp && tab) {
+        const key = JSON.stringify([this.on, this.file]);
+        setShared(TABS, { ...(shared(TABS) ?? {}), [key]: { space: sp.id, tab: tab.id } });
+      }
+    }
     cx.spawn(async (cx) => {
       try { this.show(await this.load(cx)); this.status = null; }
       catch (e) { this.error = String(e?.message ?? e); }
