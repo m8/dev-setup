@@ -80,7 +80,7 @@
           "id": "tabs",
           "type": "block",
           "content": {
-            "mod": "tabs-skills"
+            "mod": "tabs-plus"
           },
           "size": {
             "px": 42
@@ -140,13 +140,6 @@
                       "type": "block",
                       "content": {
                         "mod": "changes"
-                      }
-                    },
-                    {
-                      "id": "skills",
-                      "type": "block",
-                      "content": {
-                        "mod": "skills"
                       }
                     }
                   ],

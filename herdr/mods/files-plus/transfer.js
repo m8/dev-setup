@@ -116,7 +116,7 @@ export async function saveText(path, on, text) {
 }
 
 // Which tab shows which file, so a file opens once: { '["machine","/path"]': { space, tab } }.
-// Kept in shared state: other mods that open files here (skills) read and write it too.
+// Kept in shared state so other mods that open files here can share it.
 const TABS = "files-plus.tabs", opening = new Set();
 /** Shows the file's tab, or opens one for it. */
 export function openFile(file, on, name, cx) {
