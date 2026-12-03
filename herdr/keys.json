@@ -1,9 +1,9 @@
 {
   "global": {
-    "ctrl-shift-left": "tabs-plus.go_left",
-    "ctrl-shift-right": "tabs-plus.go_right",
-    "ctrl-shift-up": "tabs-plus.go_up",
-    "ctrl-shift-down": "tabs-plus.go_down",
+    "ctrl-shift-left": "essentials.go_left",
+    "ctrl-shift-right": "essentials.go_right",
+    "ctrl-shift-up": "essentials.go_up",
+    "ctrl-shift-down": "essentials.go_down",
     "alt-,": "mod.open:shortcuts"
   }
 }

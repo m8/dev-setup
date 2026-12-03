@@ -1,6 +1,11 @@
+// Essentials: one unified Herdr mod combining:
+//  1. Fixed-width tab bar (150px uniform tabs)
+//  2. Smart Ctrl+Shift+Arrow navigation (panes first, then tabs/spaces)
+//  3. Floating document viewer when Ctrl-clicking file links (via link.js + viewer.js)
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, run, openOverlay, theme, window, shared, layout, settings, nextCommand, checking } from "herdr";
+import { spaces, panes, focused, run, openOverlay, theme, window, shared, layout, settings, props, nextCommand, checking } from "herdr";
+import { Viewer } from "./viewer.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -11,23 +16,19 @@ function find(node, id) {
   return null;
 }
 
-// Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
 
-// A tab Herdr named (unnamed, or after its program) follows its agent's live
-// title, as the agents list does; a name the person gave stays.
 function label(tab, lead) {
   const prog = lead?.program?.name;
   const base = tab.named ? tab.name : prog ?? "Terminal";
   if (!lead?.program?.agent) return base;
   const live = clean(lead.title);
-  // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
   const path = /^[~/]|^[A-Za-z]:\\/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
   const telling = live && live !== lead.terminal && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead.program.key;
   return (tab.name === prog || !tab.named) && telling ? live : base;
 }
 
-export default class Tabs extends View {
+class Tabs {
   init(_props, cx) {
     this.pressed = null;
     this.closed = false;
@@ -46,11 +47,11 @@ export default class Tabs extends View {
     }
   }
 
-  async close() {
+  close() {
     this.closed = true;
   }
 
-  // Move to an adjacent split pane first; if already at the edge (or single-pane tab),
+  // Move to an adjacent split pane first; at the edge (or single-pane tab),
   // continue to the previous/next tab (left/right) or space (up/down).
   async smartGo(dir, cx) {
     const before = focused();
@@ -66,18 +67,12 @@ export default class Tabs extends View {
     else if (dir === "down") run("space.next");
   }
 
-  // One tab per wheel notch. A touchpad or smooth-scrolling mouse sends many
-  // small events per gesture: a short swipe or one smoothed notch (about
-  // 25 px) switches one tab, a longer swipe keeps going a tab per 60 px, at
-  // most one every 100 ms so each shows.
   wheel(e) {
     if (e.delta_lines) {
       if (e.delta_lines.y) run(e.delta_lines.y > 0 ? "tab.prev" : "tab.next");
       return;
     }
     const s = this.swipe, now = Date.now();
-    // Phases often arrive only as moves (a macOS touchpad included): a pause
-    // or a turn starts a new gesture.
     if (e.touch_phase === "started" || now - s.at > 250 || e.delta.y * s.acc < 0) Object.assign(s, { acc: 0, steps: 0 });
     s.at = now;
     s.acc += e.delta.y;
@@ -89,8 +84,6 @@ export default class Tabs extends View {
     run(e.delta.y > 0 ? "tab.prev" : "tab.next");
   }
 
-  // The side panel is remembered per space: switching shows that space's choice
-  // (closed if it never had one), and opening or closing it records it.
   syncPanel(space, panel, body, enabled) {
     if (!space || !panel) return;
     const now = panel.hidden ? null : body?.active ?? null;
@@ -107,7 +100,6 @@ export default class Tabs extends View {
         }
       }
     }
-    // Until the restore lands (or something else won), the old state isn't a choice.
     if (this.pending) {
       if (this.pending.want !== now && Date.now() < this.pending.until) return;
       this.pending = null;
@@ -135,8 +127,7 @@ export default class Tabs extends View {
       const lead = panes().find(p => p.tab === c.id && p.program?.agent) ?? panes().find(p => p.tab === c.id);
       const program = lead?.program;
       const name = label(c, lead);
-      return h_flex().id(`tab-${c.id}`).h(29).w(150).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8) // every tab the same width
-        // A rename or status dot on this or an earlier tab can push the active one out.
+      return h_flex().id(`tab-${c.id}`).h(29).w(150).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
         .when(i <= active, el => el.on_size_change((_size, cx) => { this.scroll.scroll_to_item(active); cx.notify(); }))
         .border(1).border_color(c.active ? t.border : t.chrome).bg(c.active ? t.raised : t.chrome).text_color(c.active ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover))
@@ -154,7 +145,6 @@ export default class Tabs extends View {
         .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
     };
     const root = layout(), sidebar = find(root, "sidebar"), w = window();
-    // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
     const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
@@ -184,4 +174,14 @@ export default class Tabs extends View {
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
   }
+}
+
+export default class Essentials extends View {
+  init(given, cx) {
+    const p = props() ?? given;
+    this.face = p?.file ? new Viewer() : new Tabs();
+    this.face.init(p ?? {}, cx);
+  }
+  render(cx) { return this.face.render(cx); }
+  async close() { this.face.close?.(); }
 }

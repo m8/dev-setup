@@ -14,13 +14,11 @@ const PASS_EXT = new Set([
 export async function handleLink({ link, source }) {
   if (link.kind !== "file") return "pass";
   const on = source.machine ?? null;
-  // link.path is null for remote paths; fall back to the raw text.
   let file = link.path ?? link.raw;
   if (file.startsWith("file://")) file = decodeURIComponent(file.replace(/^file:\/\/[^/]*/, ""));
   file = file.replace(/(?::\d+(?:-\d+)?(?::\d+)?|#L\d+(?:-\d+)?)$/, "");
   if (!file || file.endsWith("/")) return "pass";
   if (!file.startsWith("/")) {
-    // ~ is not expanded by exec or scp; remote commands already start in that home.
     if (file.startsWith("~/")) file = on ? file.slice(2) : `${home()}/${file.slice(2)}`;
     else if (source.cwd) file = `${source.cwd.replace(/\/+$/, "")}/${file.replace(/^\.\//, "")}`;
     else return "pass";
@@ -29,10 +27,10 @@ export async function handleLink({ link, source }) {
   if (!on && (await exec("test", ["-d", file])).code === 0) return "pass";
 
   openOverlay({
-    mod: "viewer",
+    mod: "essentials",
     props: { file, on },
     kind: "window",
-    key: `viewer:${on ?? ""}:${file}`,
+    key: `essentials-view:${on ?? ""}:${file}`,
     width: 0.6,
     height: 0.75,
   });

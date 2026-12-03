@@ -1,6 +1,6 @@
 {
   "id": "root",
-  "link_handlers": ["viewer"],
+  "link_handlers": ["essentials"],
   "cloned_from": {
     "name": "main",
     "version": "0.1.18"
@@ -80,7 +80,7 @@
           "id": "tabs",
           "type": "block",
           "content": {
-            "mod": "tabs-plus"
+            "mod": "essentials"
           },
           "size": {
             "px": 42

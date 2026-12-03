@@ -1,7 +1,7 @@
 // Local copies, remote scp transfers, PDF rendering, and image dimensions for the viewer.
 import { exec, hc, home, appHome, writeTextFile } from "herdr";
 
-const LONG = 600000; // exec's cap: 10 minutes a file
+const LONG = 600000;
 const SCP = ["-r", "-p", "-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--"];
 
 export const base = (p) => p.replace(/\/+$/, "").split("/").pop();
@@ -12,7 +12,6 @@ const KINDS = {
   image: ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"],
 };
 
-/** "pdf", "image" or "text": which view mode renders this file. */
 export function kindOf(path) {
   const ext = extOf(path);
   return Object.keys(KINDS).find((k) => KINDS[k].includes(ext)) ?? "text";
@@ -24,7 +23,6 @@ async function must(promise, what) {
   return r;
 }
 
-// Prints a name in folder $1 that nothing has yet: "a.pdf", else "a (1).pdf", "a (2).pdf"…
 const FREE = 'dst=$1; b=$2; n=$b; i=1; while [ -e "$dst/$n" ] || [ -L "$dst/$n" ]; do case $b in ?*.*) n="${b%.*} ($i).${b##*.}";; *) n="$b ($i)";; esac; i=$((i+1)); done; printf "%s" "$n"; test -d "$dst"';
 async function freeName(dir, name) {
   const r = await must(exec("sh", ["-c", FREE, "free", dir, name]), `Cannot write to ${dir}`);
@@ -39,7 +37,6 @@ async function sshTarget(on) {
   return m.target || m.host;
 }
 
-/** Copies a file from machine `on` into ~/Downloads. Resolves where it landed. */
 export async function download(path, on) {
   const dir = `${home()}/Downloads`;
   await exec("mkdir", ["-p", dir]);
@@ -48,9 +45,7 @@ export async function download(path, on) {
   return `${dir}/${name}`;
 }
 
-// image() draws only files inside the Herdr home, so pages and pictures land here.
-export const cacheDir = () => `${appHome()}/data/viewer/cache`;
-/** The name image() takes for a file in the cache: relative to the Herdr home. */
+export const cacheDir = () => `${appHome()}/data/essentials/cache`;
 export const shown = (path) => path.startsWith(`${appHome()}/`) ? path.slice(appHome().length + 1) : path;
 
 function hash(s) {
@@ -65,16 +60,13 @@ function hash(s) {
   return (b >>> 0).toString(16).padStart(8, "0") + (a >>> 0).toString(16).padStart(8, "0");
 }
 
-// The cache holds copies of what was read: for this user only.
 const ownCache = () => must(exec("sh", ["-c", 'mkdir -p "$1" && chmod 700 "$1"', "cache", cacheDir()]), "Cannot make the cache folder");
 
-/** A key that changes when the file does: its machine, path, modification time and size. */
 export async function stamp(path, on) {
   const r = await must(exec("stat", ["-c", "%Y %s", "--", path], { on }), "Cannot read this file");
   return hash(`${on ?? ""}\0${path}\0${r.stdout.trim()}`);
 }
 
-/** A copy of the file in the cache (fetched over scp from another machine). Resolves its path. */
 export async function localCopy(path, on, key) {
   const dir = cacheDir(), out = `${dir}/${key}.${extOf(path) || "bin"}`;
   await ownCache();
@@ -86,7 +78,6 @@ export async function localCopy(path, on, key) {
   return out;
 }
 
-/** Replaces a text file's content, here or on machine `on`. */
 export async function saveText(path, on, text) {
   await ownCache();
   const tmp = `${cacheDir()}/save-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.tmp`;
@@ -97,12 +88,10 @@ export async function saveText(path, on, text) {
   } finally { exec("rm", ["-f", "--", tmp]).catch(() => {}); }
 }
 
-/** Drops cached pages and copies not touched for a week. */
 export function prune() {
   exec("find", [cacheDir(), "-type", "f", "-mtime", "+7", "-delete"]).catch(() => {});
 }
 
-/** { count, dims: [{ w, h }] } for the first `max` pages, as drawn (rotation applied). */
 export async function pdfInfo(file, max) {
   const r = await must(exec("pdfinfo", ["-f", "1", "-l", String(max), file]), "Cannot read this PDF");
   const count = Number(/^Pages:\s+(\d+)/m.exec(r.stdout)?.[1] ?? 0);
@@ -119,19 +108,14 @@ export async function pdfInfo(file, max) {
   return { count, dims: dims.map((d) => d ?? first) };
 }
 
-// Pages $3..$4 of $1 as "$2-<n>.png". Rendered under a name of its own first, so a
-// half-drawn page is never shown and two viewers of one file don't collide.
 const PAGES = '[ -s "$2-$3.png" ] && [ -s "$2-$4.png" ] && exit 0; p="$2.$$"; pdftoppm -png -scale-to-x 1500 -scale-to-y -1 -f "$3" -l "$4" "$1" "$p" || exit 1; for f in "$p"-*.png; do n=${f##*-}; n=${n%.png}; while [ "${n#0}" != "$n" ]; do n=${n#0}; done; mv -f "$f" "$2-$n.png"; done';
 export async function renderPages(file, prefix, from, to) {
   await ownCache();
   await must(exec("sh", ["-c", PAGES, "pages", file, prefix, String(from), String(to)], { timeout: LONG }), "Cannot draw this PDF (is poppler-utils installed?)");
 }
 
-// ImageMagick picks a decoder from a file's content; naming the decoder from the extension
-// avoids invoking unsafe delegates. SVG goes without a size.
 const CODER = { png: "png", jpg: "jpeg", jpeg: "jpeg", gif: "gif", webp: "webp", bmp: "bmp" };
 
-/** { w, h } of a picture in pixels, or null when ImageMagick isn't there or can't say. */
 export async function imageSize(file) {
   const coder = CODER[extOf(file)];
   if (!coder) return null;

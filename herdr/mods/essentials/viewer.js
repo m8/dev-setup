@@ -1,8 +1,8 @@
-// Unified document viewer for Herdr: PDFs as pages, images with zoom, and text/code
-// in an editable view (ctrl-s or Save). Files on remote SSH machines are copied via scp.
-import { View, div, image, svg } from "gpui-kit";
+// Floating document viewer opened when Ctrl-clicking a file link in a terminal:
+// PDFs as pages, images with zoom, and text/code in an editable view (ctrl-s or Save).
+import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, v_virtual_list, Scrollbar, VirtualListScrollHandle, Editor, EditorState } from "gpui-base";
-import { exec, readTextFile, theme, settings, notify, checking, window, props, closeOverlay } from "herdr";
+import { exec, readTextFile, theme, settings, notify, checking, window, closeOverlay } from "herdr";
 import { base, extOf, kindOf, stamp, localCopy, prune, pdfInfo, renderPages, imageSize, cacheDir, shown, download, saveText } from "./transfer.js";
 
 const BATCH = 4, MAX = 500, GAP = 14;
@@ -10,15 +10,14 @@ const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html" };
 let views = 0;
 
-export default class Viewer extends View {
-  init(given, cx) {
-    const p = props() ?? given ?? {};
+export class Viewer {
+  init(p, cx) {
     this.file = p.file ?? "";
     this.on = p.on ?? null;
     this.kind = this.file ? kindOf(this.file) : "text";
     this.overlay = p.overlay ?? null;
     if (this.overlay) this.handle = cx.focus_handle();
-    this.id = `viewer-${Date.now().toString(36)}-${++views}`;
+    this.id = `essentials-view-${Date.now().toString(36)}-${++views}`;
     this.zoom = 1;
     this.size = { width: 900, height: 700 };
     this.status = this.file ? (this.on ? `Copying from ${this.on}…` : "Loading…") : "No file selected";
@@ -28,7 +27,6 @@ export default class Viewer extends View {
       catch (e) { this.error = String(e?.message ?? e); }
       finally { cx.notify(); }
       this.follow(cx);
-      // PDF pages around the one shown, as you scroll.
       cx.spawn(async (cx) => {
         while (!this.closed) {
           const i = this.ready ? this.wanted() : -1;
@@ -87,7 +85,6 @@ export default class Viewer extends View {
     this.key = next.key; this.error = null;
   }
 
-  // Reloads when the file changes on disk (debounced over two consecutive polls).
   follow(cx) {
     cx.spawn(async (cx) => {
       let pending = null;
@@ -153,7 +150,7 @@ export default class Viewer extends View {
     this.scroll.scroll_to_item(n - 1, "top");
   }
 
-  async close() {
+  close() {
     this.closed = true;
     this.code?.release();
   }
@@ -188,14 +185,14 @@ export default class Viewer extends View {
         .child(this.button(t, "out", "−", zi > 0, "Zoom out", () => { this.zoom = ZOOMS[zi - 1]; }))
         .child(this.button(t, "fit", this.zoom === 1 ? "Fit" : `${Math.round(this.zoom * 100)}%`, this.zoom !== 1, "Back to fit", () => { this.zoom = 1; }))
         .child(this.button(t, "in", "+", zi < ZOOMS.length - 1, "Zoom in", () => { this.zoom = ZOOMS[zi + 1]; }))))
-      .when(Boolean(this.on), (el) => el.child(this.button(t, "dl", svg("mods/viewer/download.svg").size(14), true, "Download to ~/Downloads", (cx) => {
+      .when(Boolean(this.on), (el) => el.child(this.button(t, "dl", svg("mods/essentials/download.svg").size(14), true, "Download to ~/Downloads", (cx) => {
         const { file, on } = this;
         cx.spawn(async () => {
           try { notify({ title: `Downloaded ${base(file)}`, body: await download(file, on), level: "success" }); }
           catch (e) { notify({ title: "Download failed", body: String(e?.message ?? e), level: "error" }); }
         });
       })))
-      .when(Boolean(this.local), (el) => el.child(this.button(t, "ext", svg("mods/viewer/open.svg").size(14), true, "Open with the default app", () => {
+      .when(Boolean(this.local), (el) => el.child(this.button(t, "ext", svg("mods/essentials/open.svg").size(14), true, "Open with the default app", () => {
         exec("xdg-open", [this.local]).catch((e) => notify({ title: "Cannot open it", body: String(e?.message ?? e), level: "error" }));
       })))
       .when(Boolean(this.overlay), (el) => el.child(this.button(t, "close", "✕", true, "Close (Esc)", () => closeOverlay(this.overlay))));
