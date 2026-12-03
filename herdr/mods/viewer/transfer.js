@@ -26,13 +26,12 @@ async function must(promise, what) {
 
 // Prints a name in folder $1 that nothing has yet: "a.pdf", else "a (1).pdf", "a (2).pdf"…
 const FREE = 'dst=$1; b=$2; n=$b; i=1; while [ -e "$dst/$n" ] || [ -L "$dst/$n" ]; do case $b in ?*.*) n="${b%.*} ($i).${b##*.}";; *) n="$b ($i)";; esac; i=$((i+1)); done; printf "%s" "$n"; test -d "$dst"';
-async function freeName(dir, name, on) {
-  const r = await must(exec("sh", ["-c", FREE, "free", dir, name], { on }), `Cannot write to ${dir}`);
+async function freeName(dir, name) {
+  const r = await must(exec("sh", ["-c", FREE, "free", dir, name]), `Cannot write to ${dir}`);
   return r.stdout;
 }
 
-/** The ssh address Herdr uses for a machine, for scp. */
-export async function sshTarget(on) {
+async function sshTarget(on) {
   const r = await must(hc(["machine", "ls", "--json"]), "Cannot list machines");
   const m = (JSON.parse(r.stdout).machines ?? []).find((m) => m.name === on);
   if (!m) throw new Error(`Unknown machine ${on}`);
@@ -44,14 +43,13 @@ export async function sshTarget(on) {
 export async function download(path, on) {
   const dir = `${home()}/Downloads`;
   await exec("mkdir", ["-p", dir]);
-  const host = await sshTarget(on), name = await freeName(dir, base(path), null);
+  const host = await sshTarget(on), name = await freeName(dir, base(path));
   await must(exec("scp", [...SCP, `${host}:${path}`, `${dir}/${name}`], { timeout: LONG }), "scp failed");
   return `${dir}/${name}`;
 }
 
 // image() draws only files inside the Herdr home, so pages and pictures land here.
-export const CACHE = "data/viewer/cache";
-export const cacheDir = () => `${appHome()}/${CACHE}`;
+export const cacheDir = () => `${appHome()}/data/viewer/cache`;
 /** The name image() takes for a file in the cache: relative to the Herdr home. */
 export const shown = (path) => path.startsWith(`${appHome()}/`) ? path.slice(appHome().length + 1) : path;
 

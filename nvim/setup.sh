@@ -57,7 +57,7 @@ case ":$PATH:" in
   *":$PREFIX/bin:"*) ;;
   *) warn "$PREFIX/bin is not in PATH; add it in your shell profile" ;;
 esac
-have rg      || warn "ripgrep is missing: Space f text search needs it (./install --packages --core)"
+have rg      || warn "ripgrep is missing: Space f text search needs it (./install --core)"
 have latexmk || warn "latexmk is missing: compiling LaTeX needs it (./install --packages)"
 "$PREFIX/bin/nvim" --version | sed -n '1p'
 echo "lazygit $("$PREFIX/bin/lazygit" --version | tr ',' '\n' | sed -n 's/^ *version=//p')"

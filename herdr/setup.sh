@@ -14,6 +14,13 @@ if [ ! -d "$HERDR" ]; then
 fi
 
 say "herdr"
+for dst in "$HERDR"/mods/* "$HERDR"/layouts/*; do
+  if [ -L "$dst" ] && [ ! -e "$dst" ] && [[ "$(readlink "$dst")" == "$MOD/"* ]]; then
+    rm "$dst"
+    echo "removed stale $dst"
+  fi
+done
+
 for m in "$MOD"/mods/*/; do
   [ -d "$m" ] || continue
   name=$(basename "$m")
