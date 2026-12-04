@@ -2,10 +2,19 @@
 //  1. Fixed-width tab bar (150px uniform tabs)
 //  2. Smart Ctrl+Shift+Arrow navigation (panes first, then tabs/spaces)
 //  3. Document viewer in a new tab when Ctrl-clicking file links (via link.js + viewer.js)
+//  4. Jujutsu (jj) log & actions dialog on Ctrl+Shift+J (via jj.js)
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, focused, run, openOverlay, theme, window, shared, layout, settings, props, nextCommand, checking } from "herdr";
 import { Viewer } from "./viewer.js";
+import { Jj } from "./jj.js";
+
+function activeLocation() {
+  const space = spaces().find((s) => s.active), f = focused();
+  const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
+  const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
+  return { cwd: pane?.cwd || f?.cwd || space?.folder || null, on };
+}
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -42,6 +51,17 @@ class Tabs {
           const cmd = await nextCommand();
           if (this.closed) break;
           if (cmd.startsWith("go_")) await this.smartGo(cmd.slice(3), cx);
+          else if (cmd === "jj") {
+            const { cwd, on } = activeLocation();
+            openOverlay({
+              mod: "essentials",
+              props: { jj: true, cwd, on },
+              kind: "dialog",
+              key: "essentials-jj",
+              width: 0.84,
+              height: 0.84,
+            });
+          }
         }
       });
     }
@@ -179,7 +199,7 @@ class Tabs {
 export default class Essentials extends View {
   init(given, cx) {
     const p = props() ?? given;
-    this.face = p?.file ? new Viewer() : new Tabs();
+    this.face = p?.jj ? new Jj() : p?.file ? new Viewer() : new Tabs();
     this.face.init(p ?? {}, cx);
   }
   render(cx) { return this.face.render(cx); }

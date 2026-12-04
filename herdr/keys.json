@@ -4,6 +4,7 @@
     "ctrl-shift-right": "essentials.go_right",
     "ctrl-shift-up": "essentials.go_up",
     "ctrl-shift-down": "essentials.go_down",
+    "ctrl-shift-j": "essentials.jj",
     "alt-,": "mod.open:shortcuts"
   }
 }

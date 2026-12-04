@@ -7,5 +7,8 @@
   },
   "link_handlers": [
     { "kind": "file", "pattern": "." }
+  ],
+  "palette": [
+    { "title": "jj log", "command": "essentials.jj", "words": "jujutsu vcs git commits log" }
   ]
 }
