@@ -1,20 +1,13 @@
 // Essentials: one unified Herdr mod combining:
-//  1. Fixed-width tab bar (150px uniform tabs)
+//  1. Fixed-width tab bar (150px uniform tabs) + conditional jj panel button
 //  2. Smart Ctrl+Shift+Arrow navigation (panes first, then tabs/spaces)
 //  3. Document viewer in a new tab when Ctrl-clicking file links (via link.js + viewer.js)
-//  4. Jujutsu (jj) log & actions dialog on Ctrl+Shift+J (via jj.js)
+//  4. Jujutsu (jj) right-side panel on Ctrl+Shift+J (via jj.js)
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, focused, run, openOverlay, theme, window, shared, layout, settings, props, nextCommand, checking } from "herdr";
 import { Viewer } from "./viewer.js";
-import { Jj } from "./jj.js";
-
-function activeLocation() {
-  const space = spaces().find((s) => s.active), f = focused();
-  const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
-  const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
-  return { cwd: pane?.cwd || f?.cwd || space?.folder || null, on };
-}
+import { Jj, activeLocation, hasJjWorkspace } from "./jj.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -41,6 +34,8 @@ class Tabs {
   init(_props, cx) {
     this.pressed = null;
     this.closed = false;
+    this.jjCache = new Map(); // locKey -> { has: boolean, at: number }
+    this.jjPending = new Set();
     this.scroll = ScrollHandle.new();
     try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
     if (!this.panels || typeof this.panels !== "object" || Array.isArray(this.panels)) this.panels = {};
@@ -51,17 +46,7 @@ class Tabs {
           const cmd = await nextCommand();
           if (this.closed) break;
           if (cmd.startsWith("go_")) await this.smartGo(cmd.slice(3), cx);
-          else if (cmd === "jj") {
-            const { cwd, on } = activeLocation();
-            openOverlay({
-              mod: "essentials",
-              props: { jj: true, cwd, on },
-              kind: "dialog",
-              key: "essentials-jj",
-              width: 0.84,
-              height: 0.84,
-            });
-          }
+          else if (cmd === "jj") this.toggleJjPanel();
         }
       });
     }
@@ -69,6 +54,35 @@ class Tabs {
 
   close() {
     this.closed = true;
+  }
+
+  toggleJjPanel() {
+    const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
+    if (panel && !panel.hidden && body?.active === "jj") {
+      run("layout.hide", { id: "panel" });
+    } else {
+      run("layout.select", { stack: "panel-body", child: "jj" });
+      run("layout.show", { id: "panel" });
+    }
+  }
+
+  checkJj(cx) {
+    if (checking()) return false;
+    const { cwd, on } = activeLocation();
+    if (!cwd) return false;
+    const k = JSON.stringify([on, cwd]), now = Date.now(), hit = this.jjCache.get(k);
+    if (!hit || now - hit.at > 15000) {
+      if (!this.jjPending.has(k)) {
+        this.jjPending.add(k);
+        cx.spawn(async (cx) => {
+          const has = await hasJjWorkspace(cwd, on);
+          this.jjPending.delete(k);
+          this.jjCache.set(k, { has, at: Date.now() });
+          if (!this.closed) cx.notify();
+        });
+      }
+    }
+    return Boolean(hit?.has);
   }
 
   // Move to an adjacent split pane first; at the edge (or single-pane tab),
@@ -129,7 +143,7 @@ class Tabs {
     localStorage.setItem("panels", JSON.stringify(this.panels));
   }
 
-  render() {
+  render(cx) {
     const t = theme();
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];
@@ -169,7 +183,10 @@ class Tabs {
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
-    const enabled = shared("workspace.panels") ?? ["files", "changes"];
+    const hasJj = this.checkJj(cx);
+    const jjShown = Boolean(panel && !panel.hidden && body?.active === "jj");
+    const basePanels = shared("workspace.panels") ?? ["files", "changes"];
+    const enabled = (hasJj || jjShown) ? [...basePanels, "jj"] : basePanels;
     this.syncPanel(space, panel, body, enabled);
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
@@ -190,6 +207,7 @@ class Tabs {
       .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
+      .when(hasJj || jjShown, el => el.child(panelButton("jj", "jj", "mods/essentials/jj.svg")))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));

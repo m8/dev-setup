@@ -1,8 +1,8 @@
-// Jujutsu (jj) log & quick actions overlay inside Herdr's essentials mod.
-// Works locally and over SSH (uses the focused terminal's { cwd, on }).
+// Jujutsu (jj) right-side panel inside Herdr's essentials mod.
+// Automatically follows the active space/terminal (local or remote SSH).
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
-import { exec, theme, settings, notify, checking, closeOverlay } from "herdr";
+import { spaces, panes, focused, exec, theme, settings, notify, checking, window } from "herdr";
 
 const SEP = "\t";
 const LOG_TEMPLATE =
@@ -13,14 +13,30 @@ const LOG_TEMPLATE =
   'description.first_line() ++ "\\n"';
 
 const REVSETS = [
-  { id: "default", label: "Default", revset: null },
-  { id: "mutable", label: "Mutable", revset: "mutable() | trunk()" },
-  { id: "bookmarks", label: "Bookmarks", revset: "bookmarks() | @" },
-  { id: "all", label: "All", revset: "all()" },
+  { id: "default", label: "Def", tip: "Default revset", revset: null },
+  { id: "mutable", label: "Mut", tip: "mutable() | trunk()", revset: "mutable() | trunk()" },
+  { id: "bookmarks", label: "Bm", tip: "bookmarks() | @", revset: "bookmarks() | @" },
+  { id: "all", label: "All", tip: "all() (limit 80)", revset: "all()" },
 ];
 
+export function activeLocation() {
+  const space = spaces().find((s) => s.active), f = focused();
+  const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
+  const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
+  return { cwd: pane?.cwd || f?.cwd || space?.folder || null, on };
+}
+
+// Fast ancestor check for a .jj workspace directory (works locally and over SSH).
+const HAS_JJ = 'd=$1; while [ -n "$d" ]; do [ -d "$d/.jj" ] && exit 0; [ "$d" = "/" ] && break; d=${d%/*}; d=${d:-/}; done; exit 1';
+export async function hasJjWorkspace(cwd, on) {
+  if (!cwd) return false;
+  try {
+    const r = await exec("sh", ["-c", HAS_JJ, "jj-check", cwd], { on, timeout: 5000 });
+    return r.code === 0;
+  } catch { return false; }
+}
+
 function runJj(args, cwd, on, timeout = 30000) {
-  // Include common user binary paths so remote non-interactive SSH shells find jj.
   const cmd = 'PATH="$HOME/.local/bin:$HOME/.cargo/bin:/usr/local/bin:$PATH" exec jj --color=never --no-pager "$@"';
   return exec("sh", ["-c", cmd, "jj", ...args], { cwd, on, timeout });
 }
@@ -58,64 +74,111 @@ function lastMsg(r, fallback) {
   return txt ? txt.split("\n").slice(-3).join("\n") : fallback;
 }
 
-export class Jj {
-  init(p, cx) {
-    this.cwd = p.cwd ?? null;
-    this.on = p.on ?? null;
-    this.overlay = p.overlay ?? null;
-    this.closed = false;
+function shortAgo(ago) {
+  return ago
+    .replace(" minutes ago", "m").replace(" minute ago", "m")
+    .replace(" hours ago", "h").replace(" hour ago", "h")
+    .replace(" days ago", "d").replace(" day ago", "d")
+    .replace(" seconds ago", "s").replace(" second ago", "s")
+    .replace(" weeks ago", "w").replace(" week ago", "w");
+}
 
+export class Jj {
+  init(_p, cx) {
+    this.closed = false;
+    this.loc = { cwd: null, on: null };
+    this.locKey = "";
     this.revsetId = "default";
     this.rows = [];
     this.commits = [];
     this.selectedId = null;
-    this.detail = null; // { id, desc, diffLines, loading, error }
-    this.opLog = null; // null | string[]
-    this.loading = true;
+    this.detail = null;
+    this.showDiff = true;
+    this.opLog = null;
+    this.loading = false;
     this.busy = null;
     this.error = null;
     this.notRepo = false;
-    this.prompt = null; // null | { kind: "describe" | "bookmark" | "abandon", rev }
+    this.prompt = null;
+    this.lastPoll = 0;
 
     this.handle = cx.focus_handle();
     this.scroll = ScrollHandle.new();
     this.input = InputState.new({ placeholder: "" });
     this.input.on("submit", (_e, cx) => this.submitPrompt(cx));
 
-    if (checking()) {
-      this.loading = false;
-      return;
-    }
-    this.handle.focus();
-    this.refresh(cx);
+    if (checking()) return;
+    this.syncLocation(cx, true);
+    cx.timer.every(800, (cx) => {
+      if (this.closed || window()?.visible === false) return;
+      this.syncLocation(cx, false);
+    });
   }
 
   close() {
     this.closed = true;
   }
 
+  syncLocation(cx, force) {
+    const next = activeLocation();
+    const k = JSON.stringify(next);
+    const now = Date.now();
+    if (force || k !== this.locKey) {
+      this.loc = next;
+      this.locKey = k;
+      this.selectedId = null;
+      this.detail = null;
+      this.opLog = null;
+      this.prompt = null;
+      this.lastPoll = now;
+      this.refresh(cx);
+    } else if (!this.loading && !this.busy && !this.prompt && !this.notRepo && !this.error && now - this.lastPoll >= 6000) {
+      this.lastPoll = now;
+      this.refresh(cx, this.selectedId, true);
+    }
+  }
+
   selected() {
     return this.commits.find((c) => c.changeId === this.selectedId) ?? this.commits[0] ?? null;
   }
 
-  refresh(cx, keepId = null) {
-    if (!this.cwd) {
+  refresh(cx, keepId = null, silent = false) {
+    const { cwd, on } = this.loc;
+    const reqKey = this.locKey;
+    if (!cwd) {
       this.loading = false;
-      this.error = "No working directory for the focused terminal.";
+      this.error = "No working directory for this space.";
+      this.rows = [];
+      this.commits = [];
+      this.detail = null;
       cx.notify();
       return;
     }
-    this.loading = true;
-    this.error = null;
-    this.notRepo = false;
-    cx.notify();
+    if (!silent) {
+      this.loading = true;
+      this.error = null;
+      this.notRepo = false;
+      cx.notify();
+    }
     const revSpec = REVSETS.find((r) => r.id === this.revsetId);
     const args = ["log", "--limit", "80", "-T", LOG_TEMPLATE];
     if (revSpec?.revset) args.push("-r", revSpec.revset);
     cx.spawn(async (cx) => {
       try {
-        const r = await runJj(args, this.cwd, this.on);
-        if (this.closed) return;
+        const has = await hasJjWorkspace(cwd, on);
+        if (this.closed || this.locKey !== reqKey) return;
+        if (!has) {
+          this.notRepo = true;
+          this.error = "No .jj workspace found in this folder.";
+          this.rows = [];
+          this.commits = [];
+          this.detail = null;
+          this.loading = false;
+          cx.notify();
+          return;
+        }
+        const r = await runJj(args, cwd, on);
+        if (this.closed || this.locKey !== reqKey) return;
         if (r.code !== 0) {
           const msg = (r.stderr || r.stdout || "").trim();
           this.notRepo = /no jj repo|there is no jj repo/i.test(msg);
@@ -124,6 +187,8 @@ export class Jj {
           this.commits = [];
           this.detail = null;
         } else {
+          this.error = null;
+          this.notRepo = false;
           this.rows = parseLog(r.stdout);
           this.commits = this.rows.filter((x) => x.kind === "commit");
           const want = keepId ?? this.selectedId;
@@ -131,12 +196,16 @@ export class Jj {
             ?? this.commits.find((c) => c.wc)
             ?? this.commits[0]
             ?? null;
+          const prevSel = this.selectedId;
           this.selectedId = next?.changeId ?? null;
-          if (this.selectedId) this.loadDetail(this.selectedId, cx);
-          else this.detail = null;
+          if (this.selectedId && (!silent || this.selectedId !== prevSel || !this.detail)) {
+            this.loadDetail(this.selectedId, cx);
+          } else if (!this.selectedId) {
+            this.detail = null;
+          }
         }
       } catch (e) {
-        this.error = String(e?.message ?? e);
+        if (!silent) this.error = String(e?.message ?? e);
       }
       this.loading = false;
       cx.notify();
@@ -144,27 +213,29 @@ export class Jj {
   }
 
   loadDetail(changeId, cx) {
+    const { cwd, on } = this.loc;
+    const reqKey = this.locKey;
     this.detail = { id: changeId, desc: "", diffLines: [], loading: true, error: null };
     cx.notify();
     cx.spawn(async (cx) => {
       try {
         const [meta, stat, diff] = await Promise.all([
-          runJj(["log", "--no-graph", "-r", changeId, "-T", 'description ++ "\\n"'], this.cwd, this.on),
-          runJj(["diff", "--stat", "-r", changeId], this.cwd, this.on),
-          runJj(["diff", "--git", "-r", changeId], this.cwd, this.on),
+          runJj(["log", "--no-graph", "-r", changeId, "-T", 'description ++ "\\n"'], cwd, on),
+          runJj(["diff", "--stat", "-r", changeId], cwd, on),
+          runJj(["diff", "--git", "-r", changeId], cwd, on),
         ]);
-        if (this.closed || this.selectedId !== changeId) return;
+        if (this.closed || this.locKey !== reqKey || this.selectedId !== changeId) return;
         if (diff.code !== 0) {
           this.detail = { id: changeId, desc: "", diffLines: [], loading: false, error: lastMsg(diff, "jj diff failed") };
         } else {
           const statLines = stat.code === 0 && stat.stdout.trim() ? [...stat.stdout.trimEnd().split("\n"), ""] : [];
           const diffLines = diff.stdout.trim() ? diff.stdout.split("\n") : [];
           const lines = [...statLines, ...diffLines];
-          const truncated = lines.length > 600;
+          const truncated = lines.length > 500;
           this.detail = {
             id: changeId,
             desc: meta.code === 0 ? meta.stdout.trim() : "",
-            diffLines: truncated ? [...lines.slice(0, 600), `… (${lines.length - 600} more lines truncated)`] : lines,
+            diffLines: truncated ? [...lines.slice(0, 500), `… (${lines.length - 500} more lines truncated)`] : lines,
             loading: false,
             error: null,
           };
@@ -199,11 +270,12 @@ export class Jj {
 
   act(label, args, cx, opts = {}) {
     if (this.busy) return;
+    const { cwd, on } = this.loc;
     this.busy = label;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const r = await runJj(args, this.cwd, this.on, opts.timeout ?? 60000);
+        const r = await runJj(args, cwd, on, opts.timeout ?? 60000);
         if (this.closed) return;
         if (r.code !== 0) {
           notify({ title: `jj ${label} failed`, body: lastMsg(r, "Command failed"), level: "error" });
@@ -225,10 +297,11 @@ export class Jj {
       cx.notify();
       return;
     }
+    const { cwd, on } = this.loc;
     this.opLog = ["Loading operation log…"];
     cx.notify();
     cx.spawn(async (cx) => {
-      const r = await runJj(["op", "log", "--limit", "25"], this.cwd, this.on).catch((e) => ({ code: 1, stderr: String(e) }));
+      const r = await runJj(["op", "log", "--limit", "25"], cwd, on).catch((e) => ({ code: 1, stderr: String(e) }));
       if (this.closed) return;
       this.opLog = (r.code === 0 ? r.stdout : r.stderr || "jj op log failed").split("\n");
       cx.notify();
@@ -280,8 +353,8 @@ export class Jj {
   }
 
   btn(t, id, label, tip, enabled, fn, color = null) {
-    return div().id(`jj-${id}`).px(8).py(4).rounded(6).text_size(11.5)
-      .bg(t.background).border_1().border_color(t.border)
+    return div().id(`jj-${id}`).px(6).py(3).rounded(5).text_size(11)
+      .bg(t.surface).border_1().border_color(t.border)
       .text_color(enabled ? (color ?? t.foreground) : t.dim)
       .tooltip(tip)
       .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => fn(cx)))
@@ -291,18 +364,19 @@ export class Jj {
   renderPrompt(t) {
     const p = this.prompt;
     if (p.kind === "abandon") {
-      return h_flex().px(12).py(8).gap(8).items_center().justify_between().rounded(7).bg(t.surface).border_1().border_color(t.ansi1)
-        .child(div().text_size(12).text_color(t.foreground).child(`Abandon revision ${p.rev}? (recoverable via jj undo)`))
-        .child(h_flex().gap(6)
+      return v_flex().mx(8).p(8).gap(6).rounded(6).bg(t.surface).border_1().border_color(t.ansi1)
+        .child(div().text_size(11.5).text_color(t.foreground).child(`Abandon ${p.rev}? (jj undo reverses it)`))
+        .child(h_flex().gap(6).justify_end()
           .child(this.btn(t, "p-cancel", "Cancel", "Esc", true, (cx) => this.cancelPrompt(cx), t.muted))
-          .child(this.btn(t, "p-confirm", "Abandon", "Confirm abandon", !this.busy, (cx) => this.submitPrompt(cx), t.ansi1)));
+          .child(this.btn(t, "p-confirm", "Abandon", "Confirm", !this.busy, (cx) => this.submitPrompt(cx), t.ansi1)));
     }
-    const title = p.kind === "describe" ? `Describe ${p.rev}` : `Set bookmark on ${p.rev}`;
-    return h_flex().px(12).py(8).gap(8).items_center().rounded(7).bg(t.surface).border_1().border_color(t.accent)
-      .child(div().text_size(12).font_semibold().text_color(t.foreground).child(title))
-      .child(Input.new(this.input).flex_1().h(30).px(8).rounded(6).bg(t.background).border_1().border_color(t.border).text_size(12.5).text_color(t.foreground))
-      .child(this.btn(t, "p-cancel", "Cancel", "Esc", true, (cx) => this.cancelPrompt(cx), t.muted))
-      .child(this.btn(t, "p-save", "Apply", "Enter", !this.busy, (cx) => this.submitPrompt(cx), t.accent));
+    const title = p.kind === "describe" ? `Describe ${p.rev}` : `Bookmark ${p.rev}`;
+    return v_flex().mx(8).p(8).gap(6).rounded(6).bg(t.surface).border_1().border_color(t.accent)
+      .child(div().text_size(11.5).font_semibold().text_color(t.foreground).child(title))
+      .child(Input.new(this.input).h(28).px(8).rounded(5).bg(t.background).border_1().border_color(t.border).text_size(12).text_color(t.foreground))
+      .child(h_flex().gap(6).justify_end()
+        .child(this.btn(t, "p-cancel", "Cancel", "Esc", true, (cx) => this.cancelPrompt(cx), t.muted))
+        .child(this.btn(t, "p-save", "Apply", "Enter", !this.busy, (cx) => this.submitPrompt(cx), t.accent)));
   }
 
   renderDiffLine(line, i, t) {
@@ -314,46 +388,41 @@ export class Jj {
     return div().id(`jj-d-${i}`).text_color(color).child(line || " ");
   }
 
-  renderDetail(t, font) {
+  renderBottom(t, font) {
     if (this.opLog) {
-      return v_flex().flex_1().min_w(0).min_h(0).rounded(8).bg(t.background).border_1().border_color(t.border).overflow_hidden()
-        .child(h_flex().h(34).px(12).items_center().justify_between().border_b(1).border_color(t.border)
-          .child(div().font_semibold().text_size(12).child("Operation log (jj op log)"))
-          .child(this.btn(t, "op-close", "Back to diff", "o or Esc", true, (cx) => { this.opLog = null; cx.notify(); }, t.muted)))
-        .child(v_flex().id("jj-oplog").flex_1().min_h(0).overflow_scrollbar().p(12).gap(2)
-          .font_family(font.font_family).text_size(11.5)
+      return v_flex().flex_1().min_h(0).border_t(1).border_color(t.border)
+        .child(h_flex().h(28).px(10).items_center().justify_between().bg(t.surface).border_b(1).border_color(t.border)
+          .child(div().font_semibold().text_size(11.5).child("Operation log"))
+          .child(div().id("jj-op-x").px(5).py(1).rounded(4).cursor_pointer().text_size(11).text_color(t.muted)
+            .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.opLog = null; cx.notify(); }).child("Diff")))
+        .child(v_flex().id("jj-oplog").flex_1().min_h(0).overflow_scrollbar().p(8).gap(1)
+          .font_family(font.font_family).text_size(11)
           .children(this.opLog.map((l, i) => div().id(`jj-op-${i}`).text_color(l.startsWith("@") ? t.accent : t.foreground).child(l || " "))));
     }
 
     const c = this.selected();
-    if (!c) {
-      return v_flex().flex_1().min_w(0).min_h(0).rounded(8).bg(t.background).border_1().border_color(t.border).p(16)
-        .child(div().text_color(t.dim).child(this.loading ? "Loading jj log…" : "Select a revision to inspect its diff."));
-    }
-
+    if (!c) return div();
     const d = this.detail;
-    return v_flex().flex_1().min_w(0).min_h(0).rounded(8).bg(t.background).border_1().border_color(t.border).overflow_hidden()
-      .child(v_flex().px(12).py(8).gap(4).border_b(1).border_color(t.border).bg(t.surface)
-        .child(h_flex().gap(8).items_center()
-          .child(div().font_family(font.font_family).font_semibold().text_color(c.wc ? t.ansi2 : t.accent).child(c.changeId))
-          .child(div().font_family(font.font_family).text_size(11).text_color(t.dim).child(c.commitId))
-          .when(c.wc, (el) => el.child(div().px(5).py(1).rounded(4).bg(t.selected).text_size(10.5).text_color(t.ansi2).child("@ working copy")))
-          .when(c.immutable, (el) => el.child(div().px(5).py(1).rounded(4).bg(t.background).text_size(10.5).text_color(t.dim).child("immutable")))
-          .when(c.conflict, (el) => el.child(div().px(5).py(1).rounded(4).bg(t.background).text_size(10.5).text_color(t.ansi1).child("conflict")))
-          .children(c.bookmarks.map((b, i) => div().id(`jj-dbm-${i}`).px(6).py(1).rounded(4).bg(t.selected).text_size(10.5).text_color(t.ansi5).child(b)))
-          .child(div().flex_1())
-          .child(div().text_size(11).text_color(t.dim).child(c.ago)))
-        .child(div().text_size(12.5).text_color((d?.desc || c.desc) ? t.foreground : t.dim)
-          .child((d?.id === c.changeId && d.desc) ? d.desc : (c.desc || "(no description set)"))))
-      .child(v_flex().id("jj-diff").flex_1().min_h(0).overflow_scrollbar().p(12).gap(1)
-        .font_family(font.font_family).text_size(11.5)
+
+    return v_flex().when(this.showDiff, (el) => el.flex_1().min_h(0)).border_t(1).border_color(t.border)
+      .child(h_flex().px(10).py(6).gap(6).items_center().bg(t.surface).border_b(1).border_color(t.border)
+        .child(div().id("jj-toggle-diff").cursor_pointer().text_size(11).text_color(t.muted)
+          .on_click((_e, cx) => { this.showDiff = !this.showDiff; cx.notify(); })
+          .child(this.showDiff ? "▾" : "▸"))
+        .child(div().font_family(font.font_family).font_semibold().text_size(11.5).text_color(c.wc ? t.ansi2 : t.accent).child(c.changeId))
+        .when(c.wc, (el) => el.child(div().px(4).rounded(3).bg(t.selected).text_size(10).text_color(t.ansi2).child("@")))
+        .when(c.conflict, (el) => el.child(div().px(4).rounded(3).bg(t.background).text_size(10).text_color(t.ansi1).child("conflict")))
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color((d?.desc || c.desc) ? t.foreground : t.dim)
+          .child((d?.id === c.changeId && d.desc) ? d.desc.split("\n")[0] : (c.desc || "(no description)"))))
+      .when(this.showDiff, (el) => el.child(v_flex().id("jj-diff").flex_1().min_h(0).overflow_scrollbar().p(8).gap(1)
+        .font_family(font.font_family).text_size(11)
         .child(d?.loading
           ? div().text_color(t.dim).child("Loading diff…")
           : d?.error
             ? div().text_color(t.ansi1).child(d.error)
             : d?.diffLines?.some((l) => l.trim())
               ? v_flex().gap(1).children(d.diffLines.map((l, i) => this.renderDiffLine(l, i, t)))
-              : div().text_color(t.dim).child("(no file changes)")));
+              : div().text_color(t.dim).child("(no file changes)"))));
   }
 
   render() {
@@ -361,17 +430,17 @@ export class Jj {
     const sel = this.selected();
     const mutable = Boolean(sel && !sel.immutable && !this.busy);
     const hasSel = Boolean(sel && !this.busy);
-    const where = `${this.on ? this.on + ":" : ""}${this.cwd ?? ""}`;
+    const folder = this.loc.cwd ? this.loc.cwd.split(/[\\/]/).pop() : "";
 
-    return v_flex().id("jj-tool").track_focus(this.handle).size_full().min_h(0).p(14).gap(10)
-      .bg(t.popover).text_size(12).text_color(t.foreground)
+    return v_flex().id("jj-panel").track_focus(this.handle).size_full().min_h(0)
+      .rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border)
+      .text_size(12).text_color(t.foreground)
+      .on_mouse_down("left", () => { if (!this.prompt) this.handle.focus(); })
       .on_key_down((e, cx) => {
         const k = e.key;
         if (k === "escape") {
-          cx.stop_propagation();
-          if (this.prompt) this.cancelPrompt(cx);
-          else if (this.opLog) { this.opLog = null; cx.notify(); }
-          else if (this.overlay) closeOverlay(this.overlay);
+          if (this.prompt) { this.cancelPrompt(cx); cx.stop_propagation(); }
+          else if (this.opLog) { this.opLog = null; cx.notify(); cx.stop_propagation(); }
           return;
         }
         if (this.prompt || e.modifiers.control || e.modifiers.alt || e.modifiers.platform) return;
@@ -391,68 +460,65 @@ export class Jj {
         else return;
         cx.stop_propagation();
       })
-      // Header bar
-      .child(h_flex().h(28).items_center().justify_between().gap(8)
-        .child(h_flex().gap(10).items_center().min_w(0).flex_1()
-          .child(div().text_size(15).font_semibold().child("jj"))
-          .child(div().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(where))
-          .when(Boolean(this.busy), (el) => el.child(div().px(6).py(2).rounded(4).bg(t.surface).text_size(11).text_color(t.accent).child(`Running jj ${this.busy}…`))))
-        .child(h_flex().gap(4).items_center()
-          .children(REVSETS.map((r) => div().id(`jj-rev-${r.id}`).px(8).py(3).rounded(5).cursor_pointer().text_size(11.5)
+      // Panel header (matches Files & Changes 42px height)
+      .child(h_flex().h(42).flex_none().px(12).gap(6).items_center().border_b(1).border_color(t.border)
+        .child(div().font_semibold().text_size(13).child("jj"))
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim)
+          .child(this.busy ? `running ${this.busy}…` : `${this.loc.on ? this.loc.on + ":" : ""}${folder}`))
+        .child(h_flex().gap(2)
+          .children(REVSETS.map((r) => div().id(`jj-rev-${r.id}`).px(5).py(2).rounded(4).cursor_pointer().text_size(10.5)
+            .tooltip(r.tip)
             .bg(this.revsetId === r.id ? t.selected : t.background)
             .text_color(this.revsetId === r.id ? t.foreground : t.muted)
             .hover((s) => s.bg(t.hover))
             .on_click((_e, cx) => { this.revsetId = r.id; this.refresh(cx); })
-            .child(r.label)))
-          .child(div().w(6))
-          .child(this.btn(t, "close", "Esc", "Close", true, () => this.overlay && closeOverlay(this.overlay), t.dim))))
-      // Action toolbar
-      .child(h_flex().gap(6).items_center().flex_wrap()
-        .child(this.btn(t, "new", "n New", "Create new change on selected (jj new)", hasSel, (cx) => this.act("new", ["new", sel.changeId], cx), t.ansi2))
-        .child(this.btn(t, "edit", "e Edit", "Edit selected revision (jj edit)", mutable, (cx) => this.act("edit", ["edit", sel.changeId], cx, { keepId: sel.changeId })))
-        .child(this.btn(t, "desc", "d Describe", "Edit commit message (jj describe)", mutable, (cx) => this.openPrompt("describe", cx)))
-        .child(this.btn(t, "squash", "s Squash", "Squash into parent (jj squash)", mutable, (cx) => this.act("squash", ["squash", "-r", sel.changeId], cx)))
-        .child(this.btn(t, "bm", "b Bookmark", "Set/move bookmark here (jj bookmark set)", hasSel, (cx) => this.openPrompt("bookmark", cx), t.ansi5))
-        .child(this.btn(t, "abandon", "a Abandon", "Abandon revision (jj abandon)", mutable, (cx) => this.openPrompt("abandon", cx), t.ansi1))
-        .child(div().w(6))
-        .child(this.btn(t, "undo", "u Undo", "Undo last jj operation (jj undo)", !this.busy && !this.error, (cx) => this.act("undo", ["undo"], cx), t.ansi3))
-        .child(this.btn(t, "fetch", "f Fetch", "Fetch from git remotes (jj git fetch)", !this.busy && !this.error, (cx) => this.act("git fetch", ["git", "fetch"], cx)))
-        .child(this.btn(t, "push", "p Push", "Push bookmarks to git remote (jj git push)", !this.busy && !this.error, (cx) => this.act("git push", ["git", "push"], cx), t.accent))
-        .child(div().flex_1())
-        .child(this.btn(t, "oplog", "o Op log", "Toggle operation log (jj op log)", !this.error, (cx) => this.toggleOpLog(cx), this.opLog ? t.accent : t.muted))
-        .child(this.btn(t, "refresh", "r Refresh", "Reload jj log", !this.busy, (cx) => this.refresh(cx), t.muted)))
+            .child(r.label))))
+        .child(div().id("jj-refresh").px(5).py(2).rounded(4).cursor_pointer().text_size(11.5).text_color(t.muted)
+          .tooltip("Refresh (r)").hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_click((_e, cx) => this.refresh(cx)).child("↻")))
+      // Compact action bar
+      .when(!this.error, (el) => el.child(h_flex().px(8).py(6).gap(4).flex_wrap().border_b(1).border_color(t.border)
+        .child(this.btn(t, "new", "New", "jj new <rev> (n)", hasSel, (cx) => this.act("new", ["new", sel.changeId], cx), t.ansi2))
+        .child(this.btn(t, "edit", "Edit", "jj edit <rev> (e)", mutable, (cx) => this.act("edit", ["edit", sel.changeId], cx, { keepId: sel.changeId })))
+        .child(this.btn(t, "desc", "Desc", "jj describe (d)", mutable, (cx) => this.openPrompt("describe", cx)))
+        .child(this.btn(t, "squash", "Squash", "jj squash (s)", mutable, (cx) => this.act("squash", ["squash", "-r", sel.changeId], cx)))
+        .child(this.btn(t, "bm", "Bm", "jj bookmark set (b)", hasSel, (cx) => this.openPrompt("bookmark", cx), t.ansi5))
+        .child(this.btn(t, "abandon", "Drop", "jj abandon (a)", mutable, (cx) => this.openPrompt("abandon", cx), t.ansi1))
+        .child(this.btn(t, "undo", "Undo", "jj undo (u)", !this.busy, (cx) => this.act("undo", ["undo"], cx), t.ansi3))
+        .child(this.btn(t, "fetch", "Fetch", "jj git fetch (f)", !this.busy, (cx) => this.act("git fetch", ["git", "fetch"], cx)))
+        .child(this.btn(t, "push", "Push", "jj git push (p)", !this.busy, (cx) => this.act("git push", ["git", "push"], cx), t.accent))
+        .child(this.btn(t, "oplog", "Ops", "jj op log (o)", true, (cx) => this.toggleOpLog(cx), this.opLog ? t.accent : t.muted))))
       // Optional inline prompt
-      .when(Boolean(this.prompt), (el) => el.child(this.renderPrompt(t)))
-      // Main split: log graph (left) + diff inspector (right)
+      .when(Boolean(this.prompt), (el) => el.child(div().pt(6).child(this.renderPrompt(t))))
+      // Body: error state OR stacked log + diff inspector
       .child(this.error
-        ? v_flex().flex_1().min_h(0).p(20).gap(12).rounded(8).bg(t.background).border_1().border_color(t.border)
-          .child(div().font_semibold().text_color(t.ansi1).child(this.notRepo ? "Not a jj repository" : "jj error"))
-          .child(div().font_family(font.font_family).text_size(12).text_color(t.muted).child(this.error))
-          .when(this.notRepo, (el) => el.child(h_flex().gap(8)
-            .child(this.btn(t, "init", "Initialize colocated jj repo (jj git init --colocate)", "Run jj git init --colocate in this folder", !this.busy, (cx) => this.act("git init", ["git", "init", "--colocate"], cx), t.accent))))
-        : h_flex().flex_1().min_h(0).gap(10)
-          .child(v_flex().id("jj-log").w(460).flex_none().min_h(0).rounded(8).bg(t.background).border_1().border_color(t.border)
-            .overflow_y_scrollbar().track_scroll(this.scroll).p(6).gap(1)
+        ? v_flex().flex_1().min_h(0).p(14).gap(10)
+          .child(div().font_semibold().text_color(this.notRepo ? t.muted : t.ansi1).child(this.notRepo ? "Not a jj workspace" : "jj error"))
+          .child(div().font_family(font.font_family).text_size(11.5).text_color(t.dim).child(this.error))
+          .when(this.notRepo && Boolean(this.loc.cwd), (el) => el.child(h_flex()
+            .child(this.btn(t, "init", "Init colocated repo", "Run jj git init --colocate here", !this.busy, (cx) => this.act("git init", ["git", "init", "--colocate"], cx), t.accent))))
+        : v_flex().flex_1().min_h(0)
+          .child(v_flex().id("jj-log").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).p(6).gap(1)
             .children(this.rows.map((r, i) => {
               if (r.kind === "graph") {
-                return div().id(`jj-g-${i}`).h(18).px(6).font_family(font.font_family).text_size(11.5).text_color(t.dim).child(r.graph);
+                return div().id(`jj-g-${i}`).h(16).px(4).font_family(font.font_family).text_size(11).text_color(t.dim).child(r.graph);
               }
               const active = r.changeId === sel?.changeId;
-              return h_flex().id(`jj-c-${r.changeId}-${i}`).h(28).px(6).gap(6).rounded(5).items_center().cursor_pointer()
+              return h_flex().id(`jj-c-${r.changeId}-${i}`).h(26).px(4).gap(5).rounded(5).items_center().cursor_pointer()
                 .when(active, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
                 .on_click((_e, cx) => this.select(r.changeId, cx))
-                .child(div().flex_none().font_family(font.font_family).text_size(12)
+                .child(div().flex_none().font_family(font.font_family).text_size(11.5)
                   .text_color(r.wc ? t.ansi2 : r.conflict ? t.ansi1 : r.immutable ? t.dim : t.muted).child(r.graph))
-                .child(div().flex_none().font_family(font.font_family).text_size(12).font_semibold()
+                .child(div().flex_none().font_family(font.font_family).text_size(11.5).font_semibold()
                   .text_color(r.wc ? t.ansi2 : r.immutable ? t.muted : t.accent).child(r.changeId))
-                .when(r.conflict, (el) => el.child(div().px(4).rounded(3).bg(t.surface).text_size(10).text_color(t.ansi1).child("conflict")))
-                .children(r.bookmarks.map((b, bi) => div().id(`jj-bm-${i}-${bi}`).px(5).rounded(3).bg(t.surface).text_size(10.5).text_color(t.ansi5).child(b)))
-                .child(div().flex_1().min_w(0).truncate().text_size(12)
+                .when(r.conflict, (el) => el.child(div().px(3).rounded(3).bg(t.surface).text_size(9.5).text_color(t.ansi1).child("!")))
+                .children(r.bookmarks.map((b, bi) => div().id(`jj-bm-${i}-${bi}`).px(4).rounded(3).bg(t.surface).text_size(10).text_color(t.ansi5).child(b)))
+                .child(div().flex_1().min_w(0).truncate().text_size(11.5)
                   .text_color(r.desc ? t.foreground : t.dim)
-                  .child(r.desc || (r.empty ? "(empty)" : "(no description)")))
-                .child(div().flex_none().text_size(10.5).text_color(t.dim).child(r.ago.replace(" minutes ago", "m").replace(" minute ago", "m").replace(" hours ago", "h").replace(" hour ago", "h").replace(" days ago", "d").replace(" day ago", "d").replace(" seconds ago", "s").replace(" second ago", "s")));
+                  .child(r.desc || (r.empty ? "(empty)" : "(no desc)")))
+                .child(div().flex_none().text_size(10).text_color(t.dim).child(shortAgo(r.ago)));
             }))
-            .when(!this.loading && this.rows.length === 0, (el) => el.child(div().p(10).text_color(t.dim).child("No revisions match this revset."))))
-          .child(this.renderDetail(t, font)));
+            .when(!this.loading && this.rows.length === 0, (el) => el.child(div().p(8).text_color(t.dim).child("No revisions match this revset."))))
+          .child(this.renderBottom(t, font)));
   }
 }

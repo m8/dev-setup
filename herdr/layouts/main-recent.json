@@ -141,6 +141,16 @@
                       "content": {
                         "mod": "changes"
                       }
+                    },
+                    {
+                      "id": "jj",
+                      "type": "block",
+                      "content": {
+                        "mod": "essentials",
+                        "props": {
+                          "jj": true
+                        }
+                      }
                     }
                   ],
                   "active": "files"
