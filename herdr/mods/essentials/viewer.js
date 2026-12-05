@@ -2,7 +2,7 @@
 // PDFs as pages, images with zoom, and text/code in an editable view (ctrl-s or Save).
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, v_virtual_list, Scrollbar, VirtualListScrollHandle, Editor, EditorState } from "gpui-base";
-import { exec, readTextFile, theme, settings, notify, checking, window, spaces, shared, setShared, closeOverlay } from "herdr";
+import { exec, readTextFile, theme, settings, notify, checking, window, spaces, panes, shared, setShared, closeOverlay } from "herdr";
 import { base, extOf, kindOf, stamp, localCopy, prune, pdfInfo, renderPages, imageSize, cacheDir, shown, download, saveText } from "./transfer.js";
 
 const TABS = "essentials.tabs";
@@ -24,12 +24,36 @@ export class Viewer {
     this.status = this.file ? (this.on ? `Copying from ${this.on}…` : "Loading…") : "No file selected";
     if (checking() || !this.file) return;
     if (!this.overlay) {
-      const sp = spaces().find((s) => s.active);
-      const tab = sp?.tabs.find((t) => t.active);
-      if (sp && tab) {
-        const key = JSON.stringify([this.on, this.file]);
-        setShared(TABS, { ...(shared(TABS) ?? {}), [key]: { space: sp.id, tab: tab.id } });
-      }
+      const before = new Set(Array.isArray(p.before) ? p.before : []);
+      const targetSpace = p.targetSpace ?? null;
+      const wantName = base(this.file);
+      const key = JSON.stringify([this.on, this.file]);
+      cx.spawn(async (cx) => {
+        for (let i = 0; i < 60 && !this.closed; i++) {
+          const allSpaces = spaces();
+          const claimed = new Set(
+            Object.entries(shared(TABS) ?? {}).filter(([k]) => k !== key).map(([, v]) => v?.tab),
+          );
+          const candidates = panes()
+            .filter((pn) => pn.mod === "essentials" && !before.has(pn.tab) && !claimed.has(pn.tab))
+            .map((pn) => {
+              const sp = allSpaces.find((s) => s.tabs.some((t) => t.id === pn.tab));
+              const tab = sp?.tabs.find((t) => t.id === pn.tab);
+              return sp && tab ? { sp, tab } : null;
+            })
+            .filter(Boolean);
+          const match =
+            candidates.find((c) => (!targetSpace || c.sp.id === targetSpace) && c.tab.name === wantName)
+            ?? candidates.find((c) => !targetSpace || c.sp.id === targetSpace)
+            ?? candidates[0];
+          if (match) {
+            this.tabRecord = { key, space: match.sp.id, tab: match.tab.id };
+            setShared(TABS, { ...(shared(TABS) ?? {}), [key]: { space: match.sp.id, tab: match.tab.id } });
+            break;
+          }
+          await cx.sleep(50);
+        }
+      });
     }
     cx.spawn(async (cx) => {
       try { this.show(await this.load(cx)); this.status = null; }
@@ -162,6 +186,13 @@ export class Viewer {
   close() {
     this.closed = true;
     this.code?.release();
+    if (this.tabRecord) {
+      const open = { ...(shared(TABS) ?? {}) };
+      if (open[this.tabRecord.key]?.tab === this.tabRecord.tab) {
+        delete open[this.tabRecord.key];
+        setShared(TABS, open);
+      }
+    }
   }
 
   button(t, id, label, enabled, tip, fn) {

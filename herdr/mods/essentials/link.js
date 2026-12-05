@@ -1,6 +1,6 @@
 // Ctrl-click on a file path in a terminal: open PDFs, images, and text documents
 // in a tab (reusing an existing tab if that file is already open). Works over SSH via scp.
-import { exec, run, home, spaces, shared, setShared } from "herdr";
+import { exec, run, home, spaces, panes, shared, setShared } from "herdr";
 import { base, extOf } from "./transfer.js";
 
 const TABS = "essentials.tabs";
@@ -29,10 +29,12 @@ export async function handleLink({ link, source }) {
 
   const key = JSON.stringify([on, file]);
   const all = spaces();
+  const viewerTabs = new Set(panes().filter((p) => p.mod === "essentials").map((p) => p.tab));
   const open = { ...(shared(TABS) ?? {}) };
   let pruned = false;
   for (const [k, v] of Object.entries(open)) {
-    if (!all.find((s) => s.id === v.space)?.tabs.some((t) => t.id === v.tab)) {
+    const alive = viewerTabs.has(v.tab) && all.find((s) => s.id === v.space)?.tabs.some((t) => t.id === v.tab);
+    if (!alive) {
       delete open[k];
       pruned = true;
     }
@@ -46,11 +48,12 @@ export async function handleLink({ link, source }) {
     return "handled";
   }
 
+  const before = [...viewerTabs];
   run("tab.new", {
     name: base(file),
     space: source.space,
     mod: "essentials",
-    props: on ? { file, on } : { file },
+    props: on ? { file, on, before, targetSpace: source.space } : { file, before, targetSpace: source.space },
   });
   return "handled";
 }
