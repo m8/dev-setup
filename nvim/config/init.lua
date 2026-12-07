@@ -59,23 +59,36 @@ require("lazy").setup({
     end,
   },
   {
-    "nvim-tree/nvim-web-devicons", -- rich Nerd Font Devicons (same icon set as Doom Emacs)
+    "nvim-tree/nvim-web-devicons", -- Nerd Font Devicons tuned to Doom Emacs colors
     opts = {
       default = true,
       strict = true,
+      override_by_extension = {
+        md   = { icon = "", color = "#51afef", name = "Md" },
+        sh   = { icon = "", color = "#c678dd", name = "Sh" },
+        bash = { icon = "", color = "#c678dd", name = "Bash" },
+        zsh  = { icon = "", color = "#c678dd", name = "Zsh" },
+        json = { icon = "", color = "#ECBE7B", name = "Json" },
+        py   = { icon = "", color = "#51afef", name = "Py" },
+        html = { icon = "", color = "#da8548", name = "Html" },
+        tex  = { icon = "", color = "#ff6c6b", name = "Tex" },
+        bib  = { icon = "󰂺", color = "#51afef", name = "Bib" },
+      },
     },
   },
   {
     "nvim-tree/nvim-tree.lua",
     dependencies = { "nvim-tree/nvim-web-devicons" },
     opts = function() return { -- a function, so lua/tree_git_letters.lua loads after nvim-tree
+      hijack_directories = { enable = false }, -- dashboard.lua handles `nvim .` as sidebar + start screen
       on_attach = function(buf) require("preview_tabs").attach(buf) end, -- VS Code style clicks
       view = { width = 30 },
       renderer = {
-        highlight_git = "name", -- changed files and their folders get a color, like in VS Code
-        indent_markers = { enable = true },
+        root_folder_label = ":t",
+        highlight_git = "name", -- changed files and their folders get a color
+        indent_markers = { enable = false },
         icons = {
-          padding = "  ",
+          padding = " ",
           -- nvim-tree's own git icons would show S M R U on folders; tree_git_letters does it instead
           show = { file = true, folder = true, git = false, folder_arrow = true },
           glyphs = {
@@ -184,16 +197,20 @@ local function colors()
     "NvimTreeExecFile", "NvimTreeSpecialFile", "NvimTreeSymlink" }) do
     hl(0, g, { fg = c.text })
   end
-  hl(0, "NvimTreeRootFolder", { fg = c.dim, bold = true })
-  -- Icons (file tree, tabs, file search): high-contrast Doom One palette so icons pop cleanly
+  hl(0, "NvimTreeRootFolder", { fg = c.git_new, bold = true })
+  -- Icons (file tree, tabs, file search): Doom One palette matching Doom Emacs Treemacs
   for name, color in pairs({ Azure = "#51AFEF", Blue = "#51AFEF", Cyan = "#46D9FF", Green = "#98BE65",
-    Grey = "#7D8590", Orange = "#DA8548", Purple = "#C678DD", Red = "#FF6C6B", Yellow = "#ECBE7B" }) do
+    Grey = "#73797e", Orange = "#DA8548", Purple = "#C678DD", Red = "#FF6C6B", Yellow = "#ECBE7B" }) do
     hl(0, "MiniIcons" .. name, { fg = color })
   end
-  hl(0, "NvimTreeFolderIcon", { fg = "#51AFEF" })
+  hl(0, "NvimTreeFolderIcon", { fg = c.dim })
   for _, g in ipairs({ "NvimTreeFolderArrowClosed", "NvimTreeFolderArrowOpen" }) do
     hl(0, g, { fg = c.gray })
   end
+  hl(0, "DashboardLogo", { fg = c.gray })
+  hl(0, "DashboardItem", { fg = c.blue })
+  hl(0, "DashboardKey", { fg = c.gray })
+  hl(0, "DashboardFooter", { fg = c.dim })
   -- Git letters at the right edge of the tree (lua/tree_git_letters.lua)
   hl(0, "TreeGitModified", { fg = c.git_mod })
   hl(0, "TreeGitNew", { fg = c.git_new })
@@ -251,6 +268,7 @@ map("n", "<C-p>", find_files, { desc = "Find file (like VS Code)" })
 local search_text = function() require("mini.pick").builtin.grep_live() end
 map("n", "<leader>/", search_text, { desc = "Search text in all files" })
 map("n", "<leader>ff", find_files, { desc = "Find file by name" })
+map("n", "<leader>fo", function() require("mini.extra").pickers.oldfiles() end, { desc = "Recent files" })
 map("n", "<leader>fg", search_text, { desc = "Find text across files" })
 map("n", "<leader>fi", function()
   require("mini.extra").pickers.buf_lines({ scope = "current" })
@@ -307,5 +325,6 @@ local function close_tab(bang)
 end
 vim.api.nvim_create_user_command("CloseTab", function(o) close_tab(o.bang) end, { bang = true })
 vim.api.nvim_create_user_command("WriteCloseTab", function(o) vim.cmd.write(); close_tab(o.bang) end, { bang = true })
+require("dashboard").setup()
 vim.cmd([[cnoreabbrev <expr> q getcmdtype() == ':' && getcmdline() == 'q' ? 'CloseTab' : 'q']])
 vim.cmd([[cnoreabbrev <expr> wq getcmdtype() == ':' && getcmdline() == 'wq' ? 'WriteCloseTab' : 'wq']])
