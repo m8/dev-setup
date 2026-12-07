@@ -301,6 +301,13 @@ map("n", "<leader>?", "<cmd>Shortcuts<cr>", { desc = "Show the keys" })
 -- :q closes the tab (the open file), like closing a tab in VS Code, instead of the window.
 -- A split window still closes as before, and :q on the last tab exits Neovim.
 -- In the file tree, the section map or help, :q works as usual. :wq saves first.
+local function run_cmd(cmd)
+  local ok, err = pcall(vim.cmd, cmd)
+  if not ok then
+    vim.notify(tostring(err):gsub("^.-:%s*", ""), vim.log.levels.ERROR)
+  end
+end
+
 local function close_tab(bang)
   local buf = vim.api.nvim_get_current_buf()
   local editors = 0 -- windows in this tab page that show a file
@@ -309,17 +316,24 @@ local function close_tab(bang)
     if vim.api.nvim_win_get_config(w).relative == "" and vim.bo[b].buflisted then editors = editors + 1 end
   end
   if vim.bo[buf].filetype == "dashboard" and editors == 0 then
-    vim.cmd(bang and "qall!" or "qall")
+    run_cmd(bang and "qall!" or "qall")
   elseif vim.bo[buf].buftype ~= "" or not vim.bo[buf].buflisted or editors > 1 then
-    vim.cmd(bang and "quit!" or "quit")
+    run_cmd(bang and "quit!" or "quit")
   elseif #vim.fn.getbufinfo({ buflisted = 1 }) <= 1 then
-    vim.cmd(bang and "qall!" or "qall")
+    run_cmd(bang and "qall!" or "qall")
   else
     require("mini.bufremove").delete(buf, bang)
   end
 end
 vim.api.nvim_create_user_command("CloseTab", function(o) close_tab(o.bang) end, { bang = true })
-vim.api.nvim_create_user_command("WriteCloseTab", function(o) vim.cmd.write(); close_tab(o.bang) end, { bang = true })
+vim.api.nvim_create_user_command("WriteCloseTab", function(o)
+  local ok, err = pcall(vim.cmd.write)
+  if not ok then
+    vim.notify(tostring(err):gsub("^.-:%s*", ""), vim.log.levels.ERROR)
+    return
+  end
+  close_tab(o.bang)
+end, { bang = true })
 require("dashboard").setup()
 vim.cmd([[cnoreabbrev <expr> q getcmdtype() == ':' && getcmdline() == 'q' ? 'CloseTab' : 'q']])
 vim.cmd([[cnoreabbrev <expr> wq getcmdtype() == ':' && getcmdline() == 'wq' ? 'WriteCloseTab' : 'wq']])
