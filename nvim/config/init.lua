@@ -1,5 +1,5 @@
 -- Minimal Neovim config for LaTeX: file tree on the left, buffer tabs, file search, vimtex.
--- Plugins: lazy.nvim (manager), doom-one.nvim (colors), nvim-web-devicons, nvim-tree, mini.nvim, grug-far, vimtex.
+-- Plugins: lazy.nvim (manager), vscode.nvim (colors), nvim-web-devicons, nvim-tree, mini.nvim, grug-far, vimtex.
 
 vim.g.mapleader = " "
 vim.g.maplocalleader = "\\"
@@ -46,17 +46,9 @@ vim.opt.rtp:prepend(lazypath)
 
 require("lazy").setup({
   {
-    "NTBBloodbath/doom-one.nvim", -- Doom Emacs's flagship doom-one color scheme
+    "Mofiqul/vscode.nvim", -- the VS Code Dark color scheme
     priority = 1000, -- load it before the other plugins
-    config = function()
-      vim.g.doom_one_cursor_coloring = false
-      vim.g.doom_one_terminal_colors = true
-      vim.g.doom_one_italic_comments = true
-      vim.g.doom_one_enable_treesitter = true
-      vim.g.doom_one_pumblend_enable = false
-      vim.g.doom_one_plugin_nvim_tree = true
-      vim.cmd.colorscheme("doom-one")
-    end,
+    config = function() vim.cmd.colorscheme("vscode") end,
   },
   {
     "nvim-tree/nvim-web-devicons", -- Nerd Font Devicons tuned to Doom Emacs colors
@@ -158,22 +150,16 @@ require("lazy").setup({
   change_detection = { enabled = false },
 })
 
--- Colors on top of doom-one (exact Doom Emacs doom-one palette).
+-- Colors on top of the VS Code color scheme (VS Code Dark Modern palette).
 local function colors()
   local hl = vim.api.nvim_set_hl
   local c = {
-    bg = "#282c34", bg_alt = "#21242b",
-    blue = "#51afef", todo = "#ECBE7B", args = "#73797e",
-    text = "#bbc2cf", bright = "#DFDFDF", dim = "#73797e", gray = "#5B6268",
-    git_mod = "#ECBE7B", git_new = "#98be65", git_del = "#ff6c6b",
-    bar_add = "#98be65", bar_change = "#51afef", bar_del = "#ff6c6b",
-    tabbar = "#21242b", icon = "#51afef",
+    blue = "#569CD6", todo = "#E5C07B", args = "#8B949E",
+    text = "#CCCCCC", bright = "#FFFFFF", dim = "#9D9D9D", gray = "#6E7681",
+    git_mod = "#E2C08D", git_new = "#73C991", git_del = "#C74E39",
+    bar_add = "#2EA043", bar_change = "#0078D4", bar_del = "#F85149",
+    tabbar = "#181818", icon = "#8B949E",
   }
-  -- Match Doom Emacs solaire-mode: slightly darker sidebar (#21242b) next to editor (#282c34)
-  hl(0, "NvimTreeNormal", { fg = c.text, bg = c.bg_alt })
-  hl(0, "NvimTreeNormalNC", { fg = c.text, bg = c.bg_alt })
-  hl(0, "NvimTreeEndOfBuffer", { fg = c.bg_alt, bg = c.bg_alt })
-  hl(0, "NvimTreeWinSeparator", { fg = "#1c1f24", bg = c.bg_alt })
   -- LaTeX: few colors, so the prose stays readable. Blue for commands, green for comments,
   -- yellow for TODOs; keys, labels, paths and environment names are gray; math looks like text.
   hl(0, "texCmd", { fg = c.blue }) -- \cite, \ref, \textbf, \times, ...
@@ -197,15 +183,15 @@ local function colors()
     "NvimTreeExecFile", "NvimTreeSpecialFile", "NvimTreeSymlink" }) do
     hl(0, g, { fg = c.text })
   end
-  hl(0, "NvimTreeRootFolder", { fg = c.git_new, bold = true })
-  -- Icons (file tree, tabs, file search): Doom One palette matching Doom Emacs Treemacs
-  for name, color in pairs({ Azure = "#51AFEF", Blue = "#51AFEF", Cyan = "#46D9FF", Green = "#98BE65",
-    Grey = "#73797e", Orange = "#DA8548", Purple = "#C678DD", Red = "#FF6C6B", Yellow = "#ECBE7B" }) do
+  hl(0, "NvimTreeRootFolder", { fg = c.dim, bold = true })
+  -- Icons (file tree, tabs, file search)
+  for name, color in pairs({ Azure = "#519ABA", Blue = "#519ABA", Cyan = "#519ABA", Green = "#8DC149",
+    Grey = "#6D8086", Orange = "#E37933", Purple = "#A074C4", Red = "#CC3E44", Yellow = "#CBCB41" }) do
     hl(0, "MiniIcons" .. name, { fg = color })
   end
-  hl(0, "NvimTreeFolderIcon", { fg = c.dim })
+  hl(0, "NvimTreeFolderIcon", { fg = c.icon })
   for _, g in ipairs({ "NvimTreeFolderArrowClosed", "NvimTreeFolderArrowOpen" }) do
-    hl(0, g, { fg = c.gray })
+    hl(0, g, { fg = c.icon })
   end
   hl(0, "DashboardLogo", { fg = c.gray })
   hl(0, "DashboardItem", { fg = c.blue })
