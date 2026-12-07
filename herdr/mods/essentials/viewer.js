@@ -2,10 +2,10 @@
 // PDFs as pages, images with zoom, and text/code in an editable view (ctrl-s or Save).
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, v_virtual_list, Scrollbar, VirtualListScrollHandle, Editor, EditorState } from "gpui-base";
-import { exec, readTextFile, theme, settings, notify, checking, window, spaces, panes, shared, setShared, closeOverlay } from "herdr";
+import { exec, run, readTextFile, theme, settings, notify, checking, window, spaces, panes, shared, setShared, closeOverlay } from "herdr";
 import { base, extOf, kindOf, stamp, localCopy, prune, pdfInfo, renderPages, imageSize, cacheDir, shown, download, saveText } from "./transfer.js";
 
-const TABS = "essentials.tabs";
+const VIEWS = "essentials.views";
 const BATCH = 4, MAX = 500, GAP = 14;
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html" };
@@ -26,29 +26,32 @@ export class Viewer {
     if (!this.overlay) {
       const before = new Set(Array.isArray(p.before) ? p.before : []);
       const targetSpace = p.targetSpace ?? null;
+      const targetTab = p.targetTab ?? null;
       const wantName = base(this.file);
       const key = JSON.stringify([this.on, this.file]);
       cx.spawn(async (cx) => {
         for (let i = 0; i < 60 && !this.closed; i++) {
           const allSpaces = spaces();
           const claimed = new Set(
-            Object.entries(shared(TABS) ?? {}).filter(([k]) => k !== key).map(([, v]) => v?.tab),
+            Object.entries(shared(VIEWS) ?? {}).filter(([k]) => k !== key).map(([, v]) => v?.pane),
           );
           const candidates = panes()
-            .filter((pn) => pn.mod === "essentials" && !before.has(pn.tab) && !claimed.has(pn.tab))
+            .filter((pn) => pn.mod === "essentials" && !before.has(pn.pane) && !claimed.has(pn.pane))
             .map((pn) => {
               const sp = allSpaces.find((s) => s.tabs.some((t) => t.id === pn.tab));
               const tab = sp?.tabs.find((t) => t.id === pn.tab);
-              return sp && tab ? { sp, tab } : null;
+              return sp && tab ? { sp, tab, pane: pn.pane } : null;
             })
             .filter(Boolean);
           const match =
-            candidates.find((c) => (!targetSpace || c.sp.id === targetSpace) && c.tab.name === wantName)
+            candidates.find((c) => targetTab && c.tab.id === targetTab)
+            ?? candidates.find((c) => (!targetSpace || c.sp.id === targetSpace) && c.tab.name === wantName)
             ?? candidates.find((c) => !targetSpace || c.sp.id === targetSpace)
             ?? candidates[0];
           if (match) {
-            this.tabRecord = { key, space: match.sp.id, tab: match.tab.id };
-            setShared(TABS, { ...(shared(TABS) ?? {}), [key]: { space: match.sp.id, tab: match.tab.id } });
+            this.viewRecord = { key, space: match.sp.id, tab: match.tab.id, pane: match.pane };
+            setShared(VIEWS, { ...(shared(VIEWS) ?? {}), [key]: { space: match.sp.id, tab: match.tab.id, pane: match.pane } });
+            cx.notify();
             break;
           }
           await cx.sleep(50);
@@ -183,14 +186,32 @@ export class Viewer {
     this.scroll.scroll_to_item(n - 1, "top");
   }
 
+  popOutToTab() {
+    const rec = this.viewRecord;
+    if (!rec) return;
+    const before = panes().filter((p) => p.mod === "essentials").map((p) => p.pane);
+    const open = { ...(shared(VIEWS) ?? {}) };
+    if (open[rec.key]?.pane === rec.pane) {
+      delete open[rec.key];
+      setShared(VIEWS, open);
+    }
+    run("tab.new", {
+      name: base(this.file),
+      space: rec.space,
+      mod: "essentials",
+      props: this.on ? { file: this.file, on: this.on, before, targetSpace: rec.space } : { file: this.file, before, targetSpace: rec.space },
+    });
+    run("pane.close", { pane: rec.pane });
+  }
+
   close() {
     this.closed = true;
     this.code?.release();
-    if (this.tabRecord) {
-      const open = { ...(shared(TABS) ?? {}) };
-      if (open[this.tabRecord.key]?.tab === this.tabRecord.tab) {
-        delete open[this.tabRecord.key];
-        setShared(TABS, open);
+    if (this.viewRecord) {
+      const open = { ...(shared(VIEWS) ?? {}) };
+      if (open[this.viewRecord.key]?.pane === this.viewRecord.pane) {
+        delete open[this.viewRecord.key];
+        setShared(VIEWS, open);
       }
     }
   }
@@ -235,6 +256,8 @@ export class Viewer {
       .when(Boolean(this.local), (el) => el.child(this.button(t, "ext", svg("mods/essentials/open.svg").size(14), true, "Open with the default app", () => {
         exec("xdg-open", [this.local]).catch((e) => notify({ title: "Cannot open it", body: String(e?.message ?? e), level: "error" }));
       })))
+      .when(!this.overlay && Boolean(this.viewRecord) && panes().filter((p) => p.tab === this.viewRecord.tab).length > 1, (el) =>
+        el.child(this.button(t, "popout", "Tab ↗", true, "Move to its own full tab", () => this.popOutToTab())))
       .when(Boolean(this.overlay), (el) => el.child(this.button(t, "close", "✕", true, "Close (Esc)", () => closeOverlay(this.overlay))));
   }
 

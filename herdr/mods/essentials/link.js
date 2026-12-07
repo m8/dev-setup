@@ -1,9 +1,11 @@
-// Ctrl-click on a file path in a terminal: open PDFs, images, and text documents
-// in a tab (reusing an existing tab if that file is already open). Works over SSH via scp.
+// Ctrl-click on a file path in a terminal:
+//  - PDFs & images open in a split pane on the right of the current tab (beside nvim/terminal)
+//  - Text/code documents open in a new tab
+// Reuses an existing pane/tab if that exact file is already open. Works over SSH via scp.
 import { exec, run, home, spaces, panes, shared, setShared } from "herdr";
-import { base, extOf } from "./transfer.js";
+import { base, extOf, kindOf } from "./transfer.js";
 
-const TABS = "essentials.tabs";
+const VIEWS = "essentials.views";
 const PASS_EXT = new Set([
   "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "zst",
   "deb", "rpm", "iso", "dmg", "exe", "appimage",
@@ -28,32 +30,48 @@ export async function handleLink({ link, source }) {
   if (!on && (await exec("test", ["-d", file])).code === 0) return "pass";
 
   const key = JSON.stringify([on, file]);
-  const all = spaces();
-  const viewerTabs = new Set(panes().filter((p) => p.mod === "essentials").map((p) => p.tab));
-  const open = { ...(shared(TABS) ?? {}) };
+  const allSpaces = spaces();
+  const viewerPanes = new Set(panes().filter((p) => p.mod === "essentials").map((p) => p.pane));
+  const open = { ...(shared(VIEWS) ?? {}) };
   let pruned = false;
   for (const [k, v] of Object.entries(open)) {
-    const alive = viewerTabs.has(v.tab) && all.find((s) => s.id === v.space)?.tabs.some((t) => t.id === v.tab);
+    const alive = viewerPanes.has(v.pane) && allSpaces.find((s) => s.id === v.space)?.tabs.some((t) => t.id === v.tab);
     if (!alive) {
       delete open[k];
       pruned = true;
     }
   }
-  if (pruned) setShared(TABS, open);
+  if (pruned) setShared(VIEWS, open);
 
   const hit = open[key];
   if (hit) {
     run("space.select", { id: hit.space });
     run("tab.select", { id: hit.tab });
+    run("pane.focus", { pane: hit.pane });
     return "handled";
   }
 
-  const before = [...viewerTabs];
-  run("tab.new", {
-    name: base(file),
-    space: source.space,
-    mod: "essentials",
-    props: on ? { file, on, before, targetSpace: source.space } : { file, before, targetSpace: source.space },
-  });
+  const before = [...viewerPanes];
+  const kind = kindOf(file);
+  const props = on
+    ? { file, on, before, targetSpace: source.space, targetTab: source.tab }
+    : { file, before, targetSpace: source.space, targetTab: source.tab };
+
+  // PDFs and images open in a split pane on the right of the current tab (great beside nvim).
+  if ((kind === "pdf" || kind === "image") && source.pane) {
+    run("pane.split", {
+      direction: "right",
+      pane: source.pane,
+      mod: "essentials",
+      props,
+    });
+  } else {
+    run("tab.new", {
+      name: base(file),
+      space: source.space,
+      mod: "essentials",
+      props,
+    });
+  }
   return "handled";
 }
