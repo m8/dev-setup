@@ -53,7 +53,33 @@ if panel_body and isinstance(panel_body.get("children"), list):
                 "content": {"mod": "essentials", "props": props},
             })
 
-# 3. Mount a zero-height essentials host block so global mod commands work without forking tabs
+# 3. Add a compact Pomofocus toggle button in the top bar right beside the tabs
+work = find_node(data, "work")
+if work and isinstance(work.get("children"), list):
+    for i, child in enumerate(work["children"]):
+        if child.get("id") == "tabs" and child.get("type") == "block":
+            bar_size = child.get("size", {"px": 46})
+            tabs_block = dict(child)
+            tabs_block["size"] = {"weight": 1}
+            work["children"][i] = {
+                "id": "tabs-row",
+                "type": "row",
+                "size": bar_size,
+                "resizable": False,
+                "children": [
+                    {
+                        "id": "pomo-chip",
+                        "type": "block",
+                        "size": {"px": 90},
+                        "window_drag": True,
+                        "content": {"mod": "essentials", "props": {"pomoChip": True}},
+                    },
+                    tabs_block,
+                ],
+            }
+            break
+
+# 4. Mount a zero-height essentials host block so global mod commands work without forking tabs
 host_parent = find_node(data, "work") or data
 if isinstance(host_parent.get("children"), list):
     if not any(c.get("id") == "essentials-host" for c in host_parent["children"]):

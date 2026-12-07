@@ -1,10 +1,10 @@
 // Pomofocus-style Pomodoro timer & task list panel inside Herdr's essentials mod.
 // Timer state lives in shared("essentials.pomo") and is ticked by Host (always mounted)
 // so countdowns, notifications, and chimes keep working even when the panel is hidden.
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import {
-  appHome, readTextFile, writeTextFile, exec, theme, settings,
+  appHome, readTextFile, writeTextFile, exec, run, layout, theme, settings,
   notify, shared, setShared, checking,
 } from "herdr";
 
@@ -529,5 +529,56 @@ export class Pomo {
         .child(h_flex().gap(4)
           .child(div().text_color(t.dim).child("Finish at"))
           .child(div().font_semibold().text_color(t.foreground).child(finishTimeText(st)))));
+  }
+}
+
+function findNode(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = findNode(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+// Compact top-bar Pomodoro button: shows "Pomo" when idle, live countdown when running.
+export class PomoChip {
+  init() {
+    if (!checking()) getState();
+  }
+
+  close() {}
+
+  togglePanel() {
+    const root = layout(), panel = findNode(root, "panel"), body = findNode(root, "panel-body");
+    if (panel && !panel.hidden && body?.active === "pomo") {
+      run("layout.hide", { id: "panel" });
+    } else {
+      run("layout.select", { stack: "panel-body", child: "pomo" });
+      run("layout.show", { id: "panel" });
+    }
+  }
+
+  render() {
+    const t = theme(), font = settings();
+    const st = getState();
+    const root = layout(), panel = findNode(root, "panel"), body = findNode(root, "panel-body");
+    const open = Boolean(panel && !panel.hidden && body?.active === "pomo");
+    const accent = st.mode === "short" ? t.ansi6 : st.mode === "long" ? t.accent : t.ansi1;
+    const clock = fmtClock(currentRemainingMs(st));
+    const label = st.running ? clock : "Pomo";
+
+    return h_flex().id("pomo-chip-wrap").size_full().items_end().justify_center().pl(8)
+      .child(h_flex().h(35).items_center()
+        .child(h_flex().id("pomo-chip").h(28).px(9).gap(6).flex_none().items_center().rounded(7).cursor_pointer()
+          .text_size(12.5)
+          .when(open, (el) => el.bg(t.selected))
+          .text_color(st.running ? accent : open ? t.foreground : t.muted)
+          .hover((s) => s.bg(t.hover).text_color(st.running ? accent : t.foreground))
+          .tooltip(st.running ? `Pomofocus running (${clock}) — Ctrl+Shift+M` : "Pomofocus timer (Ctrl+Shift+M)")
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click(() => this.togglePanel())
+          .child(svg("mods/essentials/pomo.svg").size(14).flex_none())
+          .child(div().when(st.running, (el) => el.font_family(font.font_family).font_semibold()).child(label))));
   }
 }

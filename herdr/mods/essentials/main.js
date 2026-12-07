@@ -8,7 +8,7 @@ import { View, div } from "gpui-kit";
 import { spaces, panes, focused, run, layout, props, nextCommand, checking } from "herdr";
 import { Viewer } from "./viewer.js";
 import { Jj } from "./jj.js";
-import { Pomo, loadPomoState, tickPomo } from "./pomo.js";
+import { Pomo, PomoChip, loadPomoState, tickPomo } from "./pomo.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -112,7 +112,7 @@ class Host {
 export default class Essentials extends View {
   init(given, cx) {
     const p = props() ?? given;
-    this.face = p?.jj ? new Jj() : p?.pomo ? new Pomo() : p?.file ? new Viewer() : new Host();
+    this.face = p?.jj ? new Jj() : p?.pomo ? new Pomo() : p?.pomoChip ? new PomoChip() : p?.file ? new Viewer() : new Host();
     this.face.init(p ?? {}, cx);
   }
   render(cx) { return this.face.render(cx); }
