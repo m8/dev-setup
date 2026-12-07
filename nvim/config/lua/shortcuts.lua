@@ -104,11 +104,12 @@ local sections = {
     { "Tab  Shift-Tab", "Move in the list" },
     { "Enter", "Take the selected entry" },
   } },
-  { "Compiling (vimtex)", {
-    { "\\ll", "Compile on every save (press again to stop)" },
-    { "\\le", "Show the errors and warnings" },
-    { "\\lv", "Show the PDF (only on the laptop)" },
-    { "\\lc", "Delete the build files" },
+  { "Compiling", {
+    { "Space c  :Make", "Save and run make -j in the nearest Makefile directory" },
+    { "\\ll", "VimTeX: compile on every save (press again to stop)" },
+    { "\\le", "VimTeX: show errors and warnings" },
+    { "\\lv", "VimTeX: show the PDF (only on the laptop)" },
+    { "\\lc", "VimTeX: delete build files" },
   } },
   { "Spelling", {
     { "Space s", "Spell check on / off" },
