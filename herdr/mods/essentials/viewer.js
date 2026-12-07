@@ -2,27 +2,64 @@
 // PDFs as pages, images with zoom, and text/code in an editable view (ctrl-s or Save).
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, v_virtual_list, Scrollbar, VirtualListScrollHandle, Editor, EditorState } from "gpui-base";
-import { exec, run, readTextFile, theme, settings, notify, checking, window, spaces, panes, shared, setShared, closeOverlay } from "herdr";
+import { appHome, exec, run, readTextFile, writeTextFile, theme, settings, notify, checking, window, spaces, panes, shared, setShared, closeOverlay } from "herdr";
 import { base, extOf, kindOf, stamp, localCopy, prune, pdfInfo, renderPages, imageSize, cacheDir, shown, download, saveText } from "./transfer.js";
 
 const VIEWS = "essentials.views";
+const PAGES = "essentials.pdf_pages";
+const PAGES_FILE = () => `${appHome()}/pdf-pages.json`;
 const BATCH = 4, MAX = 500, GAP = 14;
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html" };
 let views = 0;
+let pagesLoaded = false;
+
+async function ensurePagesLoaded() {
+  if (pagesLoaded || checking()) return;
+  pagesLoaded = true;
+  try {
+    const raw = await readTextFile(PAGES_FILE());
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (saved && typeof saved === "object") {
+      setShared(PAGES, { ...saved, ...(shared(PAGES) ?? {}) });
+    }
+  } catch {}
+}
+
+function getSavedPage(key) {
+  const n = (shared(PAGES) ?? {})[key];
+  return Number.isInteger(n) && n >= 0 ? n : 0;
+}
+
+function setSavedPage(key, page) {
+  const map = shared(PAGES) ?? {};
+  if (map[key] === page) return;
+  const next = { ...map, [key]: page };
+  // Keep file bounded to the 100 most recent entries.
+  const keys = Object.keys(next);
+  if (keys.length > 100) delete next[keys[0]];
+  setShared(PAGES, next);
+  if (!checking()) {
+    writeTextFile(PAGES_FILE(), JSON.stringify(next, null, 2) + "\n").catch(() => {});
+  }
+}
 
 export class Viewer {
   init(p, cx) {
     this.file = p.file ?? "";
     this.on = p.on ?? null;
+    this.fileKey = JSON.stringify([this.on, this.file]);
     this.kind = this.file ? kindOf(this.file) : "text";
     this.overlay = p.overlay ?? null;
     if (this.overlay) this.handle = cx.focus_handle();
     this.id = `essentials-view-${Date.now().toString(36)}-${++views}`;
     this.zoom = 1;
     this.size = { width: 900, height: 700 };
+    this.restoring = null;
     this.status = this.file ? (this.on ? `Copying from ${this.on}…` : "Loading…") : "No file selected";
     if (checking() || !this.file) return;
+    if (this.kind === "pdf") this.visible = getSavedPage(this.fileKey);
     if (!this.overlay) {
       const before = new Set(Array.isArray(p.before) ? p.before : []);
       const targetSpace = p.targetSpace ?? null;
@@ -59,7 +96,11 @@ export class Viewer {
       });
     }
     cx.spawn(async (cx) => {
-      try { this.show(await this.load(cx)); this.status = null; }
+      if (this.kind === "pdf") {
+        await ensurePagesLoaded();
+        this.visible = getSavedPage(this.fileKey);
+      }
+      try { this.show(await this.load(cx), cx); this.status = null; }
       catch (e) { this.error = String(e?.message ?? e); }
       finally { cx.notify(); }
       this.follow(cx);
@@ -97,7 +138,7 @@ export class Viewer {
     return { key, local, prefix, ready, count: info.count, dims: info.dims };
   }
 
-  show(next) {
+  show(next, cx) {
     if (next.text !== undefined) {
       const t = theme(), ext = extOf(this.file) || "txt", big = next.text.length > 400000;
       const make = (readonly) => EditorState.new({ language: LANG[ext] ?? ext, readonly,
@@ -114,11 +155,46 @@ export class Viewer {
       });
       this.dirty = false; this.conflict = false;
     } else {
+      const firstPdf = this.kind === "pdf" && !this.ready;
+      const prevLen = this.ready?.length ?? 0;
+      const prevPage = this.visible ?? getSavedPage(this.fileKey);
       this.scroll ??= VirtualListScrollHandle.new();
       Object.assign(this, next);
-      if (this.ready) this.visible = Math.min(this.visible ?? 0, this.ready.length - 1);
+      if (this.ready) {
+        const target = Math.max(0, Math.min(prevPage, this.ready.length - 1));
+        this.visible = target;
+        setSavedPage(this.fileKey, target);
+        if (target > 0 && cx && (firstPdf || prevLen !== this.ready.length)) {
+          this.restoreScroll(target, cx);
+        } else if (target > 0 && cx) {
+          // Live reload with same page count: keep pixel offset unless the list reset to top.
+          cx.spawn(async (cx) => {
+            await cx.sleep(60);
+            if (!this.closed && this.visible === 0 && target > 0) {
+              this.restoreScroll(target, cx);
+            }
+          });
+        }
+      }
     }
     this.key = next.key; this.error = null;
+  }
+
+  restoreScroll(target, cx) {
+    this.restoring = target;
+    this.visible = target;
+    this.scroll?.scroll_to_item(target, "top");
+    cx.spawn(async (cx) => {
+      for (const delay of [30, 90, 200]) {
+        await cx.sleep(delay);
+        if (this.closed) return;
+        this.scroll?.scroll_to_item(target, "top");
+        this.visible = target;
+        cx.notify();
+      }
+      this.restoring = null;
+      cx.notify();
+    });
   }
 
   follow(cx) {
@@ -136,7 +212,7 @@ export class Viewer {
         try {
           const next = await this.load(cx);
           if (this.closed) return;
-          this.show(next); this.status = null;
+          this.show(next, cx); this.status = null;
           cx.notify();
         } catch { /* retry on next poll */ }
         pending = null;
@@ -161,7 +237,7 @@ export class Viewer {
 
   revert(cx) {
     cx.spawn(async (cx) => {
-      try { this.show(await this.load(cx)); }
+      try { this.show(await this.load(cx), cx); }
       catch (e) { notify({ title: `Cannot read ${base(this.file)}`, body: String(e?.message ?? e), level: "error" }); }
       cx.notify();
     });
@@ -182,7 +258,9 @@ export class Viewer {
 
   jump(n) {
     n = Math.max(1, Math.min(this.ready.length, n));
+    this.restoring = null;
     this.visible = n - 1;
+    setSavedPage(this.fileKey, this.visible);
     this.scroll.scroll_to_item(n - 1, "top");
   }
 
@@ -309,7 +387,13 @@ export class Viewer {
       .child(div().id(`${this.id}-x`).size_full().overflow_x_scrollbar()
         .child(v_flex().min_w(width + 48).h_full()
           .child(v_virtual_list(this.id, this.ready.length, this.ready.map((_r, i) => height(i) + GAP), (i) => `p${i}`,
-            (range) => { this.visible = range.start; return Array.from({ length: range.end - range.start }, (_, k) => page(range.start + k)); })
+            (range) => {
+              if (this.restoring == null) {
+                this.visible = range.start;
+                setSavedPage(this.fileKey, range.start);
+              }
+              return Array.from({ length: range.end - range.start }, (_, k) => page(range.start + k));
+            })
             .track_scroll(this.scroll).flex_1().min_h(0))
           .when(this.count > MAX, (el) => el.child(div().p(8).text_color(t.dim).child(`Showing the first ${MAX} of ${this.count} pages`)))))
       .child(Scrollbar.vertical(this.id).viewport_from_layout().absolute().inset_0());
