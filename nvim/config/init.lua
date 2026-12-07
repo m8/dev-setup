@@ -301,10 +301,15 @@ map("n", "<leader>?", "<cmd>Shortcuts<cr>", { desc = "Show the keys" })
 -- :q closes the tab (the open file), like closing a tab in VS Code, instead of the window.
 -- A split window still closes as before, and :q on the last tab exits Neovim.
 -- In the file tree, the section map or help, :q works as usual. :wq saves first.
+local function clean_err(err)
+  local s = tostring(err)
+  return s:match("(E%d+:.*)$") or s
+end
+
 local function run_cmd(cmd)
   local ok, err = pcall(vim.cmd, cmd)
   if not ok then
-    vim.notify(tostring(err):gsub("^.-:%s*", ""), vim.log.levels.ERROR)
+    vim.notify(clean_err(err), vim.log.levels.ERROR)
   end
 end
 
@@ -329,7 +334,7 @@ vim.api.nvim_create_user_command("CloseTab", function(o) close_tab(o.bang) end, 
 vim.api.nvim_create_user_command("WriteCloseTab", function(o)
   local ok, err = pcall(vim.cmd.write)
   if not ok then
-    vim.notify(tostring(err):gsub("^.-:%s*", ""), vim.log.levels.ERROR)
+    vim.notify(clean_err(err), vim.log.levels.ERROR)
     return
   end
   close_tab(o.bang)
