@@ -134,6 +134,17 @@ function M.open(open_tree)
   end, opts)
 
   vim.api.nvim_create_autocmd("VimResized", { buffer = buf, callback = redraw })
+  vim.api.nvim_create_autocmd("BufWinLeave", {
+    buffer = buf,
+    callback = function()
+      if vim.api.nvim_win_is_valid(win) then
+        vim.wo[win].number = true
+        vim.wo[win].signcolumn = "yes"
+        vim.wo[win].colorcolumn = "80"
+        vim.wo[win].cursorline = false
+      end
+    end,
+  })
   redraw()
 
   if open_tree then
