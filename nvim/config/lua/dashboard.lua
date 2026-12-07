@@ -124,6 +124,7 @@ function M.open(open_tree)
   vim.keymap.set("n", "k", function() jump(-1) end, opts)
   vim.keymap.set("n", "<Up>", function() jump(-1) end, opts)
   vim.keymap.set("n", "<CR>", activate, opts)
+  vim.keymap.set("n", "q", "<cmd>qa<cr>", opts)
   vim.keymap.set("n", "<LeftMouse>", function()
     local m = vim.fn.getmousepos()
     if m.winid == win and row_actions[m.line] then

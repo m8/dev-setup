@@ -308,7 +308,9 @@ local function close_tab(bang)
     local b = vim.api.nvim_win_get_buf(w)
     if vim.api.nvim_win_get_config(w).relative == "" and vim.bo[b].buflisted then editors = editors + 1 end
   end
-  if vim.bo[buf].buftype ~= "" or not vim.bo[buf].buflisted or editors > 1 then
+  if vim.bo[buf].filetype == "dashboard" and editors == 0 then
+    vim.cmd(bang and "qall!" or "qall")
+  elseif vim.bo[buf].buftype ~= "" or not vim.bo[buf].buflisted or editors > 1 then
     vim.cmd(bang and "quit!" or "quit")
   elseif #vim.fn.getbufinfo({ buflisted = 1 }) <= 1 then
     vim.cmd(bang and "qall!" or "qall")
