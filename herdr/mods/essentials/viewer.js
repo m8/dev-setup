@@ -186,6 +186,35 @@ export class Viewer {
     this.scroll.scroll_to_item(n - 1, "top");
   }
 
+  dockToRight() {
+    const rec = this.viewRecord;
+    if (!rec) return;
+    const sp = spaces().find((s) => s.id === rec.space);
+    if (!sp || sp.tabs.length < 2) return;
+    const idx = sp.tabs.findIndex((t) => t.id === rec.tab);
+    const targetTab = sp.tabs[idx > 0 ? idx - 1 : idx + 1];
+    const targetPane = targetTab && panes().find((p) => p.tab === targetTab.id);
+    if (!targetTab || !targetPane) return;
+
+    const before = panes().filter((p) => p.mod === "essentials").map((p) => p.pane);
+    const open = { ...(shared(VIEWS) ?? {}) };
+    if (open[rec.key]?.pane === rec.pane) {
+      delete open[rec.key];
+      setShared(VIEWS, open);
+    }
+    run("space.select", { id: sp.id });
+    run("tab.select", { id: targetTab.id });
+    run("pane.split", {
+      direction: "right",
+      pane: targetPane.pane,
+      mod: "essentials",
+      props: this.on
+        ? { file: this.file, on: this.on, before, targetSpace: sp.id, targetTab: targetTab.id }
+        : { file: this.file, before, targetSpace: sp.id, targetTab: targetTab.id },
+    });
+    run("tab.close", { id: rec.tab, confirmed: true });
+  }
+
   popOutToTab() {
     const rec = this.viewRecord;
     if (!rec) return;
@@ -256,8 +285,15 @@ export class Viewer {
       .when(Boolean(this.local), (el) => el.child(this.button(t, "ext", svg("mods/essentials/open.svg").size(14), true, "Open with the default app", () => {
         exec("xdg-open", [this.local]).catch((e) => notify({ title: "Cannot open it", body: String(e?.message ?? e), level: "error" }));
       })))
-      .when(!this.overlay && Boolean(this.viewRecord) && panes().filter((p) => p.tab === this.viewRecord.tab).length > 1, (el) =>
-        el.child(this.button(t, "popout", "Tab ↗", true, "Move to its own full tab", () => this.popOutToTab())))
+      .when(!this.overlay && Boolean(this.viewRecord), (el) => {
+        const count = panes().filter((p) => p.tab === this.viewRecord.tab).length;
+        const canDock = count === 1 && (spaces().find((s) => s.id === this.viewRecord.space)?.tabs.length ?? 0) > 1;
+        return count > 1
+          ? el.child(this.button(t, "popout", "Tab ↗", true, "Move to its own full tab", () => this.popOutToTab()))
+          : canDock
+            ? el.child(this.button(t, "dock", "Split →", true, "Move onto the right side of the adjacent tab", () => this.dockToRight()))
+            : el;
+      })
       .when(Boolean(this.overlay), (el) => el.child(this.button(t, "close", "✕", true, "Close (Esc)", () => closeOverlay(this.overlay))));
   }
 
