@@ -4,6 +4,7 @@
   "mini.nvim": { "branch": "main", "commit": "39334e0f4dec24ef159945067e222318392a65c5" },
   "nvim-tree.lua": { "branch": "master", "commit": "2b36f4a7bfbd1c5fb522770fc060aad7cf75ed73" },
   "nvim-web-devicons": { "branch": "master", "commit": "55ded669f2adc8bbf486a2f1a4c27e25d67f0e5e" },
+  "render-markdown.nvim": { "branch": "main", "commit": "d0eec75532054052517b493f70d9e804fb40a35c" },
   "vimtex": { "branch": "master", "commit": "8787e6d030e9aee63dbe8b445862358a93b421bb" },
   "vscode.nvim": { "branch": "main", "commit": "a2aee499c7276228956eee6313b60639ea37a741" }
 }

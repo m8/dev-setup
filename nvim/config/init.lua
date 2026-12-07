@@ -1,5 +1,5 @@
 -- Minimal Neovim config for LaTeX: file tree on the left, buffer tabs, file search, vimtex.
--- Plugins: lazy.nvim (manager), vscode.nvim (colors), nvim-web-devicons, nvim-tree, mini.nvim, grug-far, vimtex.
+-- Plugins: lazy.nvim (manager), vscode.nvim (colors), nvim-web-devicons, nvim-tree, mini.nvim, grug-far, vimtex, render-markdown.
 
 vim.g.mapleader = " "
 vim.g.maplocalleader = "\\"
@@ -136,6 +136,12 @@ require("lazy").setup({
     },
   },
   {
+    "MeanderingProgrammer/render-markdown.nvim",
+    ft = { "markdown" },
+    dependencies = { "nvim-tree/nvim-web-devicons" },
+    opts = {},
+  },
+  {
     "lervag/vimtex",
     lazy = false, -- vimtex must not be lazy-loaded
     init = function()
@@ -265,6 +271,7 @@ map("n", "<leader>fR", function()
 end, { desc = "Replace across files (preview)" })
 map("n", "<leader>,", function() require("mini.pick").builtin.buffers() end, { desc = "Pick open tab" })
 map("n", "<leader>s", "<cmd>setlocal spell!<cr>", { desc = "Toggle spell check" })
+map("n", "<leader>m", "<cmd>RenderMarkdown toggle<cr>", { desc = "Toggle Markdown rendering" })
 -- Version control. The margin bars come from mini.diff; ]h and [h jump between changes.
 map("n", "<leader>gd", function() require("mini.diff").toggle_overlay(0) end, { desc = "Show changes in this file" })
 map("n", "<leader>gc", function() require("mini.extra").pickers.git_files({ scope = "modified" }) end,
