@@ -96,7 +96,16 @@ local function run_sync(repo, args)
   return vim.system(cmd, { cwd = repo.root, text = true }):wait()
 end
 
+local function refresh_ssh_sock()
+  local sock = vim.fn.expand("~/.ssh/ssh_auth_sock")
+  local real = vim.uv.fs_realpath(sock)
+  if real and vim.fn.getftype(real) == "socket" then
+    vim.env.SSH_AUTH_SOCK = sock
+  end
+end
+
 local function run_async(repo, args, label, on_ok)
+  refresh_ssh_sock()
   local cmd = { repo.exe }
   if repo.kind == "jj" then
     table.insert(cmd, "--no-pager")
