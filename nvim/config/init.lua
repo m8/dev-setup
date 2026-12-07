@@ -29,6 +29,7 @@ o.breakindent = true
 o.ignorecase = true
 o.smartcase = true
 o.undofile = true
+o.autoread = true
 o.signcolumn = "yes"
 o.colorcolumn = "80" -- vertical guide line at 80 characters
 o.laststatus = 0 -- no status line; the tab bar shows the file name
@@ -272,6 +273,9 @@ end, { desc = "Replace across files (preview)" })
 map("n", "<leader>,", function() require("mini.pick").builtin.buffers() end, { desc = "Pick open tab" })
 map("n", "<leader>s", "<cmd>setlocal spell!<cr>", { desc = "Toggle spell check" })
 map("n", "<leader>m", "<cmd>RenderMarkdown toggle<cr>", { desc = "Toggle Markdown rendering" })
+map("n", "<leader>a", function() require("agent_fill").inline() end, { desc = "Agent inline fill / prompt" })
+map("x", "<leader>a", function() require("agent_fill").visual() end, { desc = "Agent edit selection" })
+map("n", "<leader>A", function() require("agent_fill").fill_all() end, { desc = "Agent fill all markers" })
 -- Version control. The margin bars come from mini.diff; ]h and [h jump between changes.
 map("n", "<leader>gd", function() require("mini.diff").toggle_overlay(0) end, { desc = "Show changes in this file" })
 map("n", "<leader>gc", function() require("mini.extra").pickers.git_files({ scope = "modified" }) end,
@@ -339,6 +343,14 @@ vim.api.nvim_create_user_command("WriteCloseTab", function(o)
   end
   close_tab(o.bang)
 end, { bang = true })
+vim.api.nvim_create_user_command("AgentFill", function() require("agent_fill").inline() end, { desc = "Agent inline fill" })
+vim.api.nvim_create_user_command("AgentFillAll", function() require("agent_fill").fill_all() end, { desc = "Agent fill all markers" })
+-- Auto-reload buffers edited externally (e.g. by AI agents in an adjacent Herdr pane)
+vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter", "CursorHold" }, {
+  callback = function()
+    if vim.fn.getcmdwintype() == "" then vim.cmd("silent! checktime") end
+  end,
+})
 require("dashboard").setup()
 vim.cmd([[cnoreabbrev <expr> q getcmdtype() == ':' && getcmdline() == 'q' ? 'CloseTab' : 'q']])
 vim.cmd([[cnoreabbrev <expr> wq getcmdtype() == ':' && getcmdline() == 'wq' ? 'WriteCloseTab' : 'wq']])

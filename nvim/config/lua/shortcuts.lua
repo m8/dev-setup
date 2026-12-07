@@ -15,11 +15,17 @@ local sections = {
   } },
   { "Find and replace (Space f)", {
     { "Space f f", "Find a file by name" },
+    { "Space f o", "Recent files" },
     { "Space f i", "Find text in this file, including unsaved edits" },
     { "Space f g  Space /", "Find text across files in the working directory" },
     { "Space f r", "Replace literal text here: y yes, n skip, a all, q stop" },
     { "Space f R", "Preview replacements across files in the working directory" },
     { "In the replace panel", "Tab to Replace, review matches, then Esc and \\r to apply" },
+  } },
+  { "Inline AI agent & Markdown", {
+    { "Space a", "Fill `agent: ...` line, or open inline prompt (works on selection too)" },
+    { "Space A", "Fill all `agent: ...` markers in this file" },
+    { "Space m", "Toggle inline Markdown rendering" },
   } },
   { "Inside a search list", {
     { "type text", "Filter the list" },
