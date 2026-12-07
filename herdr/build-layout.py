@@ -64,8 +64,10 @@ def build_tabs_mod(herdr_dir: Path) -> bool:
             .text_color(prun ? paccent : pon ? t.foreground : t.muted)
             .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
             .on_click((_e, cx) => this.choosePanel(space, pon ? null : "pomo", cx))
-            .child(svg("mods/essentials/pomo.svg").size(14))
-            .when(panelLabels || prun, x => x.child(prun ? pclock : "Pomo")));
+            .child(svg("mods/essentials/pomo.svg").size(14).flex_none())
+            .when(panelLabels || prun, x => x.child(div().w(42).flex_none()
+              .when(prun, d => d.font_family(settings().font_family))
+              .child(prun ? pclock : "Pomo"))));
         })"""
 
     patched = src.replace(width_anchor, width_anchor.replace(";", " + 78;"), 1)

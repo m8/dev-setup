@@ -579,6 +579,6 @@ export class PomoChip {
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click(() => this.togglePanel())
           .child(svg("mods/essentials/pomo.svg").size(14).flex_none())
-          .child(div().when(st.running, (el) => el.font_family(font.font_family).font_semibold()).child(label))));
+          .child(div().w(42).flex_none().when(st.running, (el) => el.font_family(font.font_family).font_semibold()).child(label))));
   }
 }
