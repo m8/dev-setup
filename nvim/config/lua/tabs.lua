@@ -95,7 +95,11 @@ function M.render()
       text_hl = "TabsPreview" .. kind
     end
     local icon, ihl = "", text_hl
-    if _G.MiniIcons then
+    local ok, devicons = pcall(require, "nvim-web-devicons")
+    if ok then
+      local ic, src = devicons.get_icon(names[b], vim.fn.fnamemodify(names[b], ":e"), { default = true })
+      if ic and src then icon, ihl = ic .. "  ", icon_hl(src, kind) end
+    elseif _G.MiniIcons then
       local ic, src = MiniIcons.get("file", names[b])
       icon, ihl = ic .. "  ", icon_hl(src, kind)
     end

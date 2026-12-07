@@ -51,8 +51,15 @@ require("lazy").setup({
     config = function() vim.cmd.colorscheme("vscode") end,
   },
   {
+    "nvim-tree/nvim-web-devicons", -- rich Nerd Font Devicons (same icon set as Doom Emacs)
+    opts = {
+      default = true,
+      strict = true,
+    },
+  },
+  {
     "nvim-tree/nvim-tree.lua",
-    dependencies = { "echasnovski/mini.nvim" }, -- file icons come from mini.icons
+    dependencies = { "nvim-tree/nvim-web-devicons" },
     opts = function() return { -- a function, so lua/tree_git_letters.lua loads after nvim-tree
       on_attach = function(buf) require("preview_tabs").attach(buf) end, -- VS Code style clicks
       view = { width = 30 },
@@ -64,17 +71,17 @@ require("lazy").setup({
           -- nvim-tree's own git icons would show S M R U on folders; tree_git_letters does it instead
           show = { file = true, folder = true, git = false, folder_arrow = true },
           glyphs = {
-            default = "󰈚",
+            default = "",
             symlink = "",
             folder = {
               arrow_closed = "",
               arrow_open = "",
-              default = "󰉋",
-              open = "󰝰",
-              empty = "󰉖",
-              empty_open = "󰷏",
+              default = "",
+              open = "",
+              empty = "",
+              empty_open = "",
               symlink = "",
-              symlink_open = "󰝰",
+              symlink_open = "",
             },
           },
         },
@@ -87,24 +94,8 @@ require("lazy").setup({
   {
     "echasnovski/mini.nvim",
     config = function()
-      require("mini.icons").setup({
-        extension = {
-          md = { glyph = "󰍔", hl = "MiniIconsBlue" },
-          sh = { glyph = "", hl = "MiniIconsGreen" },
-          bash = { glyph = "", hl = "MiniIconsGreen" },
-          zsh = { glyph = "", hl = "MiniIconsGreen" },
-          tex = { glyph = "󰙩", hl = "MiniIconsCyan" },
-          bib = { glyph = "󱉟", hl = "MiniIconsYellow" },
-          json = { glyph = "", hl = "MiniIconsYellow" },
-          yaml = { glyph = "", hl = "MiniIconsPurple" },
-          yml = { glyph = "", hl = "MiniIconsPurple" },
-          lua = { glyph = "", hl = "MiniIconsBlue" },
-          py = { glyph = "", hl = "MiniIconsYellow" },
-          rs = { glyph = "", hl = "MiniIconsOrange" },
-        },
-      }) -- file type icons (the terminal font must have Nerd Font glyphs)
-      MiniIcons.mock_nvim_web_devicons() -- so nvim-tree finds them
-      require("tabs").setup() -- the tab bar (lua/tabs.lua), uses the icons above
+      require("mini.icons").setup() -- used by mini.pick
+      require("tabs").setup() -- the tab bar (lua/tabs.lua)
       require("mini.pick").setup()
       require("mini.extra").setup() -- more lists for mini.pick, such as changed git files
       -- Bars in the left margin for lines changed since the last commit, like VS Code
