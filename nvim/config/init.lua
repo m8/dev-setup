@@ -121,7 +121,7 @@ require("lazy").setup({
         clues = {
           { mode = "n", keys = "<Leader>f", desc = "+Find and replace" },
           { mode = "n", keys = "<Leader>b", desc = "+Tab" },
-          { mode = "n", keys = "<Leader>g", desc = "+Git" },
+          { mode = "n", keys = "<Leader>g", desc = "+jj / Git" },
         },
         window = { delay = 0, config = { width = "auto", border = "rounded" } },
       })
@@ -277,11 +277,21 @@ map("n", "<leader>m", "<cmd>RenderMarkdown toggle<cr>", { desc = "Toggle Markdow
 map("n", "<leader>a", function() require("agent_fill").inline() end, { desc = "Agent inline fill / prompt" })
 map("x", "<leader>a", function() require("agent_fill").visual() end, { desc = "Agent edit selection" })
 map("n", "<leader>A", function() require("agent_fill").fill_all() end, { desc = "Agent fill all markers" })
--- Version control. The margin bars come from mini.diff; ]h and [h jump between changes.
+-- Version control (jj-first with git fallback; lua/vcs.lua).
+-- The margin bars come from mini.diff; ]h and [h jump between changes.
+map("n", "<leader>gc", function() require("vcs").commit_file() end, { desc = "Commit this file" })
+map("n", "<leader>gC", function() require("vcs").commit_all() end, { desc = "Commit all changes" })
+map("n", "<leader>gs", function() require("vcs").status() end, { desc = "Status / changed files" })
 map("n", "<leader>gd", function() require("mini.diff").toggle_overlay(0) end, { desc = "Show changes in this file" })
-map("n", "<leader>gc", function() require("mini.extra").pickers.git_files({ scope = "modified" }) end,
-  { desc = "Changed files" })
-map("n", "<leader>gg", function() require("lazygit_float").open() end, { desc = "lazygit (commit, push, history)" })
+map("n", "<leader>gm", function() require("vcs").describe() end, { desc = "Describe @ (message)" })
+map("n", "<leader>gn", function() require("vcs").new_change() end, { desc = "New change (jj new)" })
+map("n", "<leader>gq", function() require("vcs").squash() end, { desc = "Squash @ into parent" })
+map("n", "<leader>gu", function() require("vcs").undo() end, { desc = "Undo last jj op" })
+map("n", "<leader>gp", function() require("vcs").push() end, { desc = "Push (jj git push / git push)" })
+map("n", "<leader>gr", function() require("vcs").restore_file() end, { desc = "Restore this file (discard)" })
+map("n", "<leader>gb", function() require("vcs").blame_line() end, { desc = "Blame / annotate current line" })
+map("n", "<leader>gl", function() require("vcs").log() end, { desc = "Log (jj log / git log)" })
+map("n", "<leader>gg", function() require("vcs").tui() end, { desc = "jjui / jj log (lazygit in git)" })
 map("n", "<leader>o", function() require("tex_outline").toggle() end, { desc = "Toggle section map" })
 map("n", "<Esc>", "<cmd>nohlsearch<cr><Esc>", { desc = "Clear search highlight" })
 -- Ctrl-arrows move by word, like VS Code (stops at punctuation such as \ and {)
