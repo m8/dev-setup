@@ -1,5 +1,5 @@
 -- Minimal Neovim config for LaTeX: file tree on the left, buffer tabs, file search, vimtex.
--- Plugins: lazy.nvim (manager), vscode.nvim (colors), nvim-tree, mini.nvim (icons, picker, git changes, buffer close, Space key menu), vimtex.
+-- Plugins: lazy.nvim (manager), doom-one.nvim (colors), nvim-web-devicons, nvim-tree, mini.nvim, grug-far, vimtex.
 
 vim.g.mapleader = " "
 vim.g.maplocalleader = "\\"
@@ -46,9 +46,17 @@ vim.opt.rtp:prepend(lazypath)
 
 require("lazy").setup({
   {
-    "Mofiqul/vscode.nvim", -- the VS Code Dark color scheme
+    "NTBBloodbath/doom-one.nvim", -- Doom Emacs's flagship doom-one color scheme
     priority = 1000, -- load it before the other plugins
-    config = function() vim.cmd.colorscheme("vscode") end,
+    config = function()
+      vim.g.doom_one_cursor_coloring = false
+      vim.g.doom_one_terminal_colors = true
+      vim.g.doom_one_italic_comments = true
+      vim.g.doom_one_enable_treesitter = true
+      vim.g.doom_one_pumblend_enable = false
+      vim.g.doom_one_plugin_nvim_tree = true
+      vim.cmd.colorscheme("doom-one")
+    end,
   },
   {
     "nvim-tree/nvim-web-devicons", -- rich Nerd Font Devicons (same icon set as Doom Emacs)
@@ -137,16 +145,22 @@ require("lazy").setup({
   change_detection = { enabled = false },
 })
 
--- Colors on top of the VS Code color scheme (VS Code Dark Modern palette).
+-- Colors on top of doom-one (exact Doom Emacs doom-one palette).
 local function colors()
   local hl = vim.api.nvim_set_hl
   local c = {
-    blue = "#569CD6", todo = "#E5C07B", args = "#8B949E",
-    text = "#CCCCCC", bright = "#FFFFFF", dim = "#9D9D9D", gray = "#6E7681",
-    git_mod = "#E2C08D", git_new = "#73C991", git_del = "#C74E39",
-    bar_add = "#2EA043", bar_change = "#0078D4", bar_del = "#F85149",
-    tabbar = "#181818", icon = "#8B949E",
+    bg = "#282c34", bg_alt = "#21242b",
+    blue = "#51afef", todo = "#ECBE7B", args = "#73797e",
+    text = "#bbc2cf", bright = "#DFDFDF", dim = "#73797e", gray = "#5B6268",
+    git_mod = "#ECBE7B", git_new = "#98be65", git_del = "#ff6c6b",
+    bar_add = "#98be65", bar_change = "#51afef", bar_del = "#ff6c6b",
+    tabbar = "#21242b", icon = "#51afef",
   }
+  -- Match Doom Emacs solaire-mode: slightly darker sidebar (#21242b) next to editor (#282c34)
+  hl(0, "NvimTreeNormal", { fg = c.text, bg = c.bg_alt })
+  hl(0, "NvimTreeNormalNC", { fg = c.text, bg = c.bg_alt })
+  hl(0, "NvimTreeEndOfBuffer", { fg = c.bg_alt, bg = c.bg_alt })
+  hl(0, "NvimTreeWinSeparator", { fg = "#1c1f24", bg = c.bg_alt })
   -- LaTeX: few colors, so the prose stays readable. Blue for commands, green for comments,
   -- yellow for TODOs; keys, labels, paths and environment names are gray; math looks like text.
   hl(0, "texCmd", { fg = c.blue }) -- \cite, \ref, \textbf, \times, ...
