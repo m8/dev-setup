@@ -97,7 +97,7 @@ function M.render()
     local icon, ihl = "", text_hl
     if _G.MiniIcons then
       local ic, src = MiniIcons.get("file", names[b])
-      icon, ihl = ic .. " ", icon_hl(src, kind)
+      icon, ihl = ic .. "  ", icon_hl(src, kind)
     end
     local name = names[b]:gsub("%%", "%%%%")
     local mark = vim.bo[b].modified and "●" or "×"

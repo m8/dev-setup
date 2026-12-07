@@ -58,9 +58,25 @@ require("lazy").setup({
       view = { width = 30 },
       renderer = {
         highlight_git = "name", -- changed files and their folders get a color, like in VS Code
+        indent_markers = { enable = true },
         icons = {
+          padding = "  ",
           -- nvim-tree's own git icons would show S M R U on folders; tree_git_letters does it instead
           show = { file = true, folder = true, git = false, folder_arrow = true },
+          glyphs = {
+            default = "󰈚",
+            symlink = "",
+            folder = {
+              arrow_closed = "",
+              arrow_open = "",
+              default = "󰉋",
+              open = "󰝰",
+              empty = "󰉖",
+              empty_open = "󰷏",
+              symlink = "",
+              symlink_open = "󰝰",
+            },
+          },
         },
         decorators = { "Git", "Open", "Hidden", "Modified", "Bookmark", "Diagnostics", "Copied",
           require("tree_git_letters"), "Cut" },
@@ -149,14 +165,14 @@ local function colors()
     hl(0, g, { fg = c.text })
   end
   hl(0, "NvimTreeRootFolder", { fg = c.dim, bold = true })
-  -- Icons (file tree, tabs, file search): the softer colors of VS Code's Seti icon theme;
-  -- folders and arrows stay gray, as in VS Code
-  for name, color in pairs({ Azure = "#519ABA", Blue = "#519ABA", Cyan = "#519ABA", Green = "#8DC149",
-    Grey = "#6D8086", Orange = "#E37933", Purple = "#A074C4", Red = "#CC3E44", Yellow = "#CBCB41" }) do
+  -- Icons (file tree, tabs, file search): high-contrast Doom One palette so icons pop cleanly
+  for name, color in pairs({ Azure = "#51AFEF", Blue = "#51AFEF", Cyan = "#46D9FF", Green = "#98BE65",
+    Grey = "#7D8590", Orange = "#DA8548", Purple = "#C678DD", Red = "#FF6C6B", Yellow = "#ECBE7B" }) do
     hl(0, "MiniIcons" .. name, { fg = color })
   end
-  for _, g in ipairs({ "NvimTreeFolderIcon", "NvimTreeFolderArrowClosed", "NvimTreeFolderArrowOpen" }) do
-    hl(0, g, { fg = c.icon })
+  hl(0, "NvimTreeFolderIcon", { fg = "#51AFEF" })
+  for _, g in ipairs({ "NvimTreeFolderArrowClosed", "NvimTreeFolderArrowOpen" }) do
+    hl(0, g, { fg = c.gray })
   end
   -- Git letters at the right edge of the tree (lua/tree_git_letters.lua)
   hl(0, "TreeGitModified", { fg = c.git_mod })
