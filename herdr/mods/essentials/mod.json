@@ -6,6 +6,7 @@
   ],
   "palette": [
     { "title": "jj log", "command": "essentials.jj", "words": "jujutsu vcs git commits log" },
+    { "title": "Pomofocus timer", "command": "essentials.pomo", "words": "pomodoro focus timer break tasks" },
     { "title": "Last tab (Alt+Tab)", "command": "essentials.last", "words": "recent previous mru switch tab space" }
   ]
 }

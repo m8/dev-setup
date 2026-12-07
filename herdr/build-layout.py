@@ -36,21 +36,22 @@ if "essentials" not in handlers:
     handlers.insert(0, "essentials")
 data["link_handlers"] = handlers
 
-# 2. Add jj block to the right-side panel stack (matching sibling bare prop)
+# 2. Add jj and pomo blocks to the right-side panel stack (matching sibling bare prop)
 panel_body = find_node(data, "panel-body")
 if panel_body and isinstance(panel_body.get("children"), list):
     children = panel_body["children"]
-    if not any(c.get("id") == "jj" for c in children):
-        use_bare = any(
-            isinstance(c.get("content"), dict) and c["content"].get("props", {}).get("bare")
-            for c in children
-        )
-        props = {"jj": True, "bare": True} if use_bare else {"jj": True}
-        children.append({
-            "id": "jj",
-            "type": "block",
-            "content": {"mod": "essentials", "props": props},
-        })
+    use_bare = any(
+        isinstance(c.get("content"), dict) and c["content"].get("props", {}).get("bare")
+        for c in children
+    )
+    for block_id in ("jj", "pomo"):
+        if not any(c.get("id") == block_id for c in children):
+            props = {block_id: True, "bare": True} if use_bare else {block_id: True}
+            children.append({
+                "id": block_id,
+                "type": "block",
+                "content": {"mod": "essentials", "props": props},
+            })
 
 # 3. Mount a zero-height essentials host block so global mod commands work without forking tabs
 host_parent = find_node(data, "work") or data

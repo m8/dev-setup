@@ -6,6 +6,7 @@
     "ctrl-shift-down": "essentials.go_down",
     "ctrl-tab": "essentials.last",
     "ctrl-shift-j": "essentials.jj",
+    "ctrl-shift-m": "essentials.pomo",
     "alt-,": "mod.open:shortcuts"
   }
 }

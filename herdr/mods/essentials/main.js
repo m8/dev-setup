@@ -3,10 +3,12 @@
 //  2. Ctrl+Tab Alt+Tab-style toggle to the most recently used tab (across spaces)
 //  3. Document viewer in a right split / tab when Ctrl-clicking file links (link.js + viewer.js)
 //  4. Jujutsu (jj) right-side panel toggled with Ctrl+Shift+J (jj.js)
+//  5. Pomofocus right-side panel toggled with Ctrl+Shift+M (pomo.js)
 import { View, div } from "gpui-kit";
 import { spaces, panes, focused, run, layout, props, nextCommand, checking } from "herdr";
 import { Viewer } from "./viewer.js";
 import { Jj } from "./jj.js";
+import { Pomo, loadPomoState, tickPomo } from "./pomo.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -24,13 +26,21 @@ class Host {
     this.history = [];
     if (checking()) return;
     this.recordActive();
+    loadPomoState();
     cx.spawn(async (cx) => {
       while (!this.closed) {
         const cmd = await nextCommand();
         if (this.closed) break;
         if (cmd.startsWith("go_")) await this.smartGo(cmd.slice(3), cx);
         else if (cmd === "last") this.switchLast();
-        else if (cmd === "jj") this.toggleJjPanel();
+        else if (cmd === "jj") this.toggleSidePanel("jj");
+        else if (cmd === "pomo") this.toggleSidePanel("pomo");
+      }
+    });
+    cx.spawn(async (cx) => {
+      while (!this.closed) {
+        tickPomo();
+        await cx.sleep(1000);
       }
     });
   }
@@ -83,12 +93,12 @@ class Host {
     else if (dir === "down") run("space.next");
   }
 
-  toggleJjPanel() {
+  toggleSidePanel(childId) {
     const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
-    if (panel && !panel.hidden && body?.active === "jj") {
+    if (panel && !panel.hidden && body?.active === childId) {
       run("layout.hide", { id: "panel" });
     } else {
-      run("layout.select", { stack: "panel-body", child: "jj" });
+      run("layout.select", { stack: "panel-body", child: childId });
       run("layout.show", { id: "panel" });
     }
   }
@@ -102,7 +112,7 @@ class Host {
 export default class Essentials extends View {
   init(given, cx) {
     const p = props() ?? given;
-    this.face = p?.jj ? new Jj() : p?.file ? new Viewer() : new Host();
+    this.face = p?.jj ? new Jj() : p?.pomo ? new Pomo() : p?.file ? new Viewer() : new Host();
     this.face.init(p ?? {}, cx);
   }
   render(cx) { return this.face.render(cx); }
