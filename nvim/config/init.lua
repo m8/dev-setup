@@ -87,7 +87,22 @@ require("lazy").setup({
   {
     "echasnovski/mini.nvim",
     config = function()
-      require("mini.icons").setup() -- file type icons (the terminal font must have Nerd Font glyphs)
+      require("mini.icons").setup({
+        extension = {
+          md = { glyph = "󰍔", hl = "MiniIconsBlue" },
+          sh = { glyph = "", hl = "MiniIconsGreen" },
+          bash = { glyph = "", hl = "MiniIconsGreen" },
+          zsh = { glyph = "", hl = "MiniIconsGreen" },
+          tex = { glyph = "󰙩", hl = "MiniIconsCyan" },
+          bib = { glyph = "󱉟", hl = "MiniIconsYellow" },
+          json = { glyph = "", hl = "MiniIconsYellow" },
+          yaml = { glyph = "", hl = "MiniIconsPurple" },
+          yml = { glyph = "", hl = "MiniIconsPurple" },
+          lua = { glyph = "", hl = "MiniIconsBlue" },
+          py = { glyph = "", hl = "MiniIconsYellow" },
+          rs = { glyph = "", hl = "MiniIconsOrange" },
+        },
+      }) -- file type icons (the terminal font must have Nerd Font glyphs)
       MiniIcons.mock_nvim_web_devicons() -- so nvim-tree finds them
       require("tabs").setup() -- the tab bar (lua/tabs.lua), uses the icons above
       require("mini.pick").setup()
