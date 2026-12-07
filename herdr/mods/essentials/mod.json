@@ -5,6 +5,7 @@
     { "kind": "file", "pattern": "." }
   ],
   "palette": [
-    { "title": "jj log", "command": "essentials.jj", "words": "jujutsu vcs git commits log" }
+    { "title": "jj log", "command": "essentials.jj", "words": "jujutsu vcs git commits log" },
+    { "title": "Last tab (Alt+Tab)", "command": "essentials.last", "words": "recent previous mru switch tab space" }
   ]
 }

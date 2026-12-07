@@ -6,7 +6,7 @@ import { appHome, commands, readTextFile, writeTextFile, props, closeOverlay, th
 
 const GROUPS = [
   ["Panes", /^pane\.|^essentials\.go_/],
-  ["Tabs", /^tab\./],
+  ["Tabs", /^tab\.|^essentials\.last$/],
   ["Spaces", /^space\./],
   ["Agents", /^agent\./],
   ["Terminal", /^terminal\.|^send:|^terminal$/],

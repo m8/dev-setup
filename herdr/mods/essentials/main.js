@@ -1,9 +1,10 @@
 // Essentials: update-proof Herdr mod with zero forks of Herdr's built-in UI.
 //  1. Smart Ctrl+Shift+Arrow navigation (panes first, then tabs/spaces)
-//  2. Document viewer in a new tab when Ctrl-clicking file links (link.js + viewer.js)
-//  3. Jujutsu (jj) right-side panel toggled with Ctrl+Shift+J (jj.js)
+//  2. Ctrl+Tab Alt+Tab-style toggle to the most recently used tab (across spaces)
+//  3. Document viewer in a right split / tab when Ctrl-clicking file links (link.js + viewer.js)
+//  4. Jujutsu (jj) right-side panel toggled with Ctrl+Shift+J (jj.js)
 import { View, div } from "gpui-kit";
-import { panes, focused, run, layout, props, nextCommand, checking } from "herdr";
+import { spaces, panes, focused, run, layout, props, nextCommand, checking } from "herdr";
 import { Viewer } from "./viewer.js";
 import { Jj } from "./jj.js";
 
@@ -20,12 +21,15 @@ function find(node, id) {
 class Host {
   init(_props, cx) {
     this.closed = false;
+    this.history = [];
     if (checking()) return;
+    this.recordActive();
     cx.spawn(async (cx) => {
       while (!this.closed) {
         const cmd = await nextCommand();
         if (this.closed) break;
         if (cmd.startsWith("go_")) await this.smartGo(cmd.slice(3), cx);
+        else if (cmd === "last") this.switchLast();
         else if (cmd === "jj") this.toggleJjPanel();
       }
     });
@@ -33,6 +37,34 @@ class Host {
 
   close() {
     this.closed = true;
+  }
+
+  activeTabId() {
+    const sp = spaces().find((s) => s.active);
+    return sp?.tabs?.find((t) => t.active)?.id ?? focused()?.tab ?? null;
+  }
+
+  recordActive() {
+    const id = this.activeTabId();
+    if (!id || this.history[0] === id) return id;
+    this.history = [id, ...this.history.filter((x) => x !== id)].slice(0, 30);
+    return id;
+  }
+
+  switchLast() {
+    const current = this.recordActive();
+    const live = new Set();
+    for (const sp of spaces()) {
+      for (const tab of sp.tabs ?? []) live.add(tab.id);
+    }
+    this.history = this.history.filter((id) => live.has(id));
+    const target = this.history.find((id) => id !== current);
+    if (target) {
+      this.history = [target, ...this.history.filter((x) => x !== target)];
+      run("tab.select", { id: target });
+    } else {
+      run("tab.next");
+    }
   }
 
   // Move to an adjacent split pane first; at the edge (or single-pane tab),
@@ -62,6 +94,7 @@ class Host {
   }
 
   render() {
+    if (!checking()) this.recordActive();
     return div();
   }
 }
