@@ -12,13 +12,6 @@ const LOG_TEMPLATE =
   'bookmarks.join(",") ++ "\\t" ++ committer.timestamp().ago() ++ "\\t" ++ ' +
   'description.first_line() ++ "\\n"';
 
-const REVSETS = [
-  { id: "default", label: "Def", tip: "Default revset", revset: null },
-  { id: "mutable", label: "Mut", tip: "mutable() | trunk()", revset: "mutable() | trunk()" },
-  { id: "bookmarks", label: "Bm", tip: "bookmarks() | @", revset: "bookmarks() | @" },
-  { id: "all", label: "All", tip: "all() (limit 80)", revset: "all()" },
-];
-
 export function activeLocation() {
   const space = spaces().find((s) => s.active), f = focused();
   const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
@@ -26,7 +19,6 @@ export function activeLocation() {
   return { cwd: pane?.cwd || f?.cwd || space?.folder || null, on };
 }
 
-// Fast ancestor check for a .jj workspace directory (works locally and over SSH).
 const HAS_JJ = 'd=$1; while [ -n "$d" ]; do [ -d "$d/.jj" ] && exit 0; [ "$d" = "/" ] && break; d=${d%/*}; d=${d:-/}; done; exit 1';
 export async function hasJjWorkspace(cwd, on) {
   if (!cwd) return false;
@@ -47,10 +39,13 @@ function parseLog(stdout) {
     if (!raw) continue;
     const idx = raw.indexOf(SEP);
     if (idx < 0) {
-      rows.push({ kind: "graph", graph: raw });
+      const trimmed = raw.trimEnd();
+      // Skip bare "~" / "|" noise lines to keep the graph compact; keep branch merges & elided notices.
+      if (!trimmed || trimmed === "~" || trimmed === "│" || trimmed === "|") continue;
+      rows.push({ kind: "graph", graph: trimmed });
       continue;
     }
-    const graph = raw.slice(0, idx);
+    const graph = raw.slice(0, idx).replace(/\s+$/, "");
     const parts = raw.slice(idx + 1).split(SEP);
     rows.push({
       kind: "commit",
@@ -76,11 +71,13 @@ function lastMsg(r, fallback) {
 
 function shortAgo(ago) {
   return ago
-    .replace(" minutes ago", "m").replace(" minute ago", "m")
-    .replace(" hours ago", "h").replace(" hour ago", "h")
-    .replace(" days ago", "d").replace(" day ago", "d")
-    .replace(" seconds ago", "s").replace(" second ago", "s")
-    .replace(" weeks ago", "w").replace(" week ago", "w");
+    .replace(/ seconds? ago$/, "s")
+    .replace(/ minutes? ago$/, "m")
+    .replace(/ hours? ago$/, "h")
+    .replace(/ days? ago$/, "d")
+    .replace(/ weeks? ago$/, "w")
+    .replace(/ months? ago$/, "mo")
+    .replace(/ years? ago$/, "y");
 }
 
 export class Jj {
@@ -89,7 +86,8 @@ export class Jj {
     this.bare = Boolean(p?.bare);
     this.loc = { cwd: null, on: null };
     this.locKey = "";
-    this.revsetId = "default";
+    this.showAll = false;
+    this.showMore = false;
     this.rows = [];
     this.commits = [];
     this.selectedId = null;
@@ -161,9 +159,8 @@ export class Jj {
       this.notRepo = false;
       cx.notify();
     }
-    const revSpec = REVSETS.find((r) => r.id === this.revsetId);
-    const args = ["log", "--limit", "80", "-T", LOG_TEMPLATE];
-    if (revSpec?.revset) args.push("-r", revSpec.revset);
+    const args = ["log", "--limit", "60", "-T", LOG_TEMPLATE];
+    if (this.showAll) args.push("-r", "all()");
     cx.spawn(async (cx) => {
       try {
         const has = await hasJjWorkspace(cwd, on);
@@ -321,7 +318,7 @@ export class Jj {
       this.input.set_value(this.detail?.id === c.changeId && this.detail.desc ? this.detail.desc : c.desc);
       this.input.focus();
     } else if (kind === "bookmark") {
-      this.input.set_value(c.bookmarks[0] ?? "");
+      this.input.set_value(c.bookmarks.find((b) => !b.includes("@")) ?? "");
       this.input.focus();
     }
     cx.notify();
@@ -353,12 +350,12 @@ export class Jj {
     else if (kind === "bookmark") this.act("bookmark", ["bookmark", "set", val, "-r", rev], cx, { keepId: rev });
   }
 
-  btn(t, id, label, tip, enabled, fn, color = null) {
-    return div().id(`jj-${id}`).px(6).py(3).rounded(5).text_size(11)
-      .bg(t.surface).border_1().border_color(t.border)
-      .text_color(enabled ? (color ?? t.foreground) : t.dim)
+  // Borderless subtle action button (matches Herdr's native toolbar aesthetic).
+  actBtn(t, id, label, tip, enabled, fn, color = null) {
+    return div().id(`jj-${id}`).px(6).py(3).rounded(5).text_size(11.5)
+      .text_color(enabled ? (color ?? t.muted) : t.dim)
       .tooltip(tip)
-      .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => fn(cx)))
+      .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(color ?? t.foreground)).on_click((_e, cx) => fn(cx)))
       .child(label);
   }
 
@@ -368,16 +365,16 @@ export class Jj {
       return v_flex().mx(8).p(8).gap(6).rounded(6).bg(t.surface).border_1().border_color(t.ansi1)
         .child(div().text_size(11.5).text_color(t.foreground).child(`Abandon ${p.rev}? (jj undo reverses it)`))
         .child(h_flex().gap(6).justify_end()
-          .child(this.btn(t, "p-cancel", "Cancel", "Esc", true, (cx) => this.cancelPrompt(cx), t.muted))
-          .child(this.btn(t, "p-confirm", "Abandon", "Confirm", !this.busy, (cx) => this.submitPrompt(cx), t.ansi1)));
+          .child(this.actBtn(t, "p-cancel", "Cancel", "Esc", true, (cx) => this.cancelPrompt(cx), t.muted))
+          .child(this.actBtn(t, "p-confirm", "Abandon", "Confirm", !this.busy, (cx) => this.submitPrompt(cx), t.ansi1)));
     }
     const title = p.kind === "describe" ? `Describe ${p.rev}` : `Bookmark ${p.rev}`;
     return v_flex().mx(8).p(8).gap(6).rounded(6).bg(t.surface).border_1().border_color(t.accent)
       .child(div().text_size(11.5).font_semibold().text_color(t.foreground).child(title))
       .child(Input.new(this.input).h(28).px(8).rounded(5).bg(t.background).border_1().border_color(t.border).text_size(12).text_color(t.foreground))
       .child(h_flex().gap(6).justify_end()
-        .child(this.btn(t, "p-cancel", "Cancel", "Esc", true, (cx) => this.cancelPrompt(cx), t.muted))
-        .child(this.btn(t, "p-save", "Apply", "Enter", !this.busy, (cx) => this.submitPrompt(cx), t.accent)));
+        .child(this.actBtn(t, "p-cancel", "Cancel", "Esc", true, (cx) => this.cancelPrompt(cx), t.muted))
+        .child(this.actBtn(t, "p-save", "Apply", "Enter", !this.busy, (cx) => this.submitPrompt(cx), t.accent)));
   }
 
   renderDiffLine(line, i, t) {
@@ -411,7 +408,6 @@ export class Jj {
           .on_click((_e, cx) => { this.showDiff = !this.showDiff; cx.notify(); })
           .child(this.showDiff ? "▾" : "▸"))
         .child(div().font_family(font.font_family).font_semibold().text_size(11.5).text_color(c.wc ? t.ansi2 : t.accent).child(c.changeId))
-        .when(c.wc, (el) => el.child(div().px(4).rounded(3).bg(t.selected).text_size(10).text_color(t.ansi2).child("@")))
         .when(c.conflict, (el) => el.child(div().px(4).rounded(3).bg(t.background).text_size(10).text_color(t.ansi1).child("conflict")))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color((d?.desc || c.desc) ? t.foreground : t.dim)
           .child((d?.id === c.changeId && d.desc) ? d.desc.split("\n")[0] : (c.desc || "(no description)"))))
@@ -461,34 +457,42 @@ export class Jj {
         else return;
         cx.stop_propagation();
       })
-      // Panel header (matches Files & Changes 42px height)
-      .child(h_flex().h(42).flex_none().px(12).gap(6).items_center().border_b(1).border_color(t.border)
+      // Clean header: title + repo name | All toggle + Refresh
+      .child(h_flex().h(38).flex_none().px(12).gap(6).items_center().border_b(1).border_color(t.border)
         .child(div().font_semibold().text_size(13).child("jj"))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim)
-          .child(this.busy ? `running ${this.busy}…` : `${this.loc.on ? this.loc.on + ":" : ""}${folder}`))
-        .child(h_flex().gap(2)
-          .children(REVSETS.map((r) => div().id(`jj-rev-${r.id}`).px(5).py(2).rounded(4).cursor_pointer().text_size(10.5)
-            .tooltip(r.tip)
-            .bg(this.revsetId === r.id ? t.selected : t.background)
-            .text_color(this.revsetId === r.id ? t.foreground : t.muted)
-            .hover((s) => s.bg(t.hover))
-            .on_click((_e, cx) => { this.revsetId = r.id; this.refresh(cx); })
-            .child(r.label))))
-        .child(div().id("jj-refresh").px(5).py(2).rounded(4).cursor_pointer().text_size(11.5).text_color(t.muted)
+          .child(this.busy ? `running ${this.busy}…` : folder))
+        .child(div().id("jj-all").px(6).py(2).rounded(4).cursor_pointer().text_size(11)
+          .tooltip("Toggle all revisions vs default revset")
+          .when(this.showAll, (el) => el.bg(t.selected))
+          .text_color(this.showAll ? t.foreground : t.dim)
+          .hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_click((_e, cx) => { this.showAll = !this.showAll; this.refresh(cx); })
+          .child("All"))
+        .child(div().id("jj-refresh").px(5).py(2).rounded(4).cursor_pointer().text_size(12).text_color(t.muted)
           .tooltip("Refresh (r)").hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => this.refresh(cx)).child("↻")))
-      // Compact action bar
-      .when(!this.error, (el) => el.child(h_flex().px(8).py(6).gap(4).flex_wrap().border_b(1).border_color(t.border)
-        .child(this.btn(t, "new", "New", "jj new <rev> (n)", hasSel, (cx) => this.act("new", ["new", sel.changeId], cx), t.ansi2))
-        .child(this.btn(t, "edit", "Edit", "jj edit <rev> (e)", mutable, (cx) => this.act("edit", ["edit", sel.changeId], cx, { keepId: sel.changeId })))
-        .child(this.btn(t, "desc", "Desc", "jj describe (d)", mutable, (cx) => this.openPrompt("describe", cx)))
-        .child(this.btn(t, "squash", "Squash", "jj squash (s)", mutable, (cx) => this.act("squash", ["squash", "-r", sel.changeId], cx)))
-        .child(this.btn(t, "bm", "Bm", "jj bookmark set (b)", hasSel, (cx) => this.openPrompt("bookmark", cx), t.ansi5))
-        .child(this.btn(t, "abandon", "Drop", "jj abandon (a)", mutable, (cx) => this.openPrompt("abandon", cx), t.ansi1))
-        .child(this.btn(t, "undo", "Undo", "jj undo (u)", !this.busy, (cx) => this.act("undo", ["undo"], cx), t.ansi3))
-        .child(this.btn(t, "fetch", "Fetch", "jj git fetch (f)", !this.busy, (cx) => this.act("git fetch", ["git", "fetch"], cx)))
-        .child(this.btn(t, "push", "Push", "jj git push (p)", !this.busy, (cx) => this.act("git push", ["git", "push"], cx), t.accent))
-        .child(this.btn(t, "oplog", "Ops", "jj op log (o)", true, (cx) => this.toggleOpLog(cx), this.opLog ? t.accent : t.muted))))
+      // Single clean primary action bar (+ expandable secondary row behind "···")
+      .when(!this.error, (el) => el.child(v_flex().border_b(1).border_color(t.border)
+        .child(h_flex().px(6).py(4).gap(2).items_center()
+          .child(this.actBtn(t, "new", "New", "jj new <rev> (n)", hasSel, (cx) => this.act("new", ["new", sel.changeId], cx), t.ansi2))
+          .child(this.actBtn(t, "desc", "Describe", "jj describe (d)", mutable, (cx) => this.openPrompt("describe", cx), t.foreground))
+          .child(this.actBtn(t, "squash", "Squash", "jj squash (s)", mutable, (cx) => this.act("squash", ["squash", "-r", sel.changeId], cx), t.foreground))
+          .child(this.actBtn(t, "undo", "Undo", "jj undo (u)", !this.busy, (cx) => this.act("undo", ["undo"], cx), t.ansi3))
+          .child(this.actBtn(t, "push", "Push", "jj git push (p)", !this.busy, (cx) => this.act("git push", ["git", "push"], cx), t.accent))
+          .child(div().flex_1())
+          .child(div().id("jj-more").px(6).py(3).rounded(5).cursor_pointer().text_size(11.5)
+            .when(this.showMore, (e) => e.bg(t.selected)).text_color(this.showMore ? t.foreground : t.dim)
+            .tooltip("More actions: Edit, Bookmark, Drop, Fetch, Ops")
+            .hover((s) => s.bg(t.hover).text_color(t.foreground))
+            .on_click((_e, cx) => { this.showMore = !this.showMore; cx.notify(); })
+            .child("···")))
+        .when(this.showMore, (e) => e.child(h_flex().px(6).pb(4).gap(2).items_center()
+          .child(this.actBtn(t, "edit", "Edit", "jj edit <rev> (e)", mutable, (cx) => this.act("edit", ["edit", sel.changeId], cx), t.foreground))
+          .child(this.actBtn(t, "bm", "Bookmark", "jj bookmark set (b)", hasSel, (cx) => this.openPrompt("bookmark", cx), t.ansi5))
+          .child(this.actBtn(t, "abandon", "Drop", "jj abandon (a)", mutable, (cx) => this.openPrompt("abandon", cx), t.ansi1))
+          .child(this.actBtn(t, "fetch", "Fetch", "jj git fetch (f)", !this.busy, (cx) => this.act("git fetch", ["git", "fetch"], cx), t.foreground))
+          .child(this.actBtn(t, "oplog", "Op log", "jj op log (o)", true, (cx) => this.toggleOpLog(cx), this.opLog ? t.accent : t.muted))))))
       // Optional inline prompt
       .when(Boolean(this.prompt), (el) => el.child(div().pt(6).child(this.renderPrompt(t))))
       // Body: error state OR stacked log + diff inspector
@@ -497,15 +501,18 @@ export class Jj {
           .child(div().font_semibold().text_color(this.notRepo ? t.muted : t.ansi1).child(this.notRepo ? "Not a jj workspace" : "jj error"))
           .child(div().font_family(font.font_family).text_size(11.5).text_color(t.dim).child(this.error))
           .when(this.notRepo && Boolean(this.loc.cwd), (el) => el.child(h_flex()
-            .child(this.btn(t, "init", "Init colocated repo", "Run jj git init --colocate here", !this.busy, (cx) => this.act("git init", ["git", "init", "--colocate"], cx), t.accent))))
+            .child(this.actBtn(t, "init", "Init colocated repo", "Run jj git init --colocate here", !this.busy, (cx) => this.act("git init", ["git", "init", "--colocate"], cx), t.accent))))
         : v_flex().flex_1().min_h(0)
           .child(v_flex().id("jj-log").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).p(6).gap(1)
             .children(this.rows.map((r, i) => {
               if (r.kind === "graph") {
-                return div().id(`jj-g-${i}`).h(16).px(4).font_family(font.font_family).text_size(11).text_color(t.dim).child(r.graph);
+                return div().id(`jj-g-${i}`).h(16).px(6).font_family(font.font_family).text_size(10.5).text_color(t.dim).child(r.graph);
               }
               const active = r.changeId === sel?.changeId;
-              return h_flex().id(`jj-c-${r.changeId}-${i}`).h(26).px(4).gap(5).rounded(5).items_center().cursor_pointer()
+              // Prefer local bookmarks first; show remote-tracking (@origin) only in dim if no local ones clutter the row.
+              const localBm = r.bookmarks.filter((b) => !b.includes("@"));
+              const showBm = localBm.length ? localBm.slice(0, 2) : r.bookmarks.slice(0, 1);
+              return h_flex().id(`jj-c-${r.changeId}-${i}`).h(26).px(6).gap(6).rounded(5).items_center().cursor_pointer()
                 .when(active, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
                 .on_click((_e, cx) => this.select(r.changeId, cx))
                 .child(div().flex_none().font_family(font.font_family).text_size(11.5)
@@ -513,13 +520,14 @@ export class Jj {
                 .child(div().flex_none().font_family(font.font_family).text_size(11.5).font_semibold()
                   .text_color(r.wc ? t.ansi2 : r.immutable ? t.muted : t.accent).child(r.changeId))
                 .when(r.conflict, (el) => el.child(div().px(3).rounded(3).bg(t.surface).text_size(9.5).text_color(t.ansi1).child("!")))
-                .children(r.bookmarks.map((b, bi) => div().id(`jj-bm-${i}-${bi}`).px(4).rounded(3).bg(t.surface).text_size(10).text_color(t.ansi5).child(b)))
+                .children(showBm.map((b, bi) => div().id(`jj-bm-${i}-${bi}`).px(4).rounded(3).bg(t.surface).text_size(10)
+                  .text_color(b.includes("@") ? t.dim : t.ansi5).child(b)))
                 .child(div().flex_1().min_w(0).truncate().text_size(11.5)
                   .text_color(r.desc ? t.foreground : t.dim)
                   .child(r.desc || (r.empty ? "(empty)" : "(no desc)")))
                 .child(div().flex_none().text_size(10).text_color(t.dim).child(shortAgo(r.ago)));
             }))
-            .when(!this.loading && this.rows.length === 0, (el) => el.child(div().p(8).text_color(t.dim).child("No revisions match this revset."))))
+            .when(!this.loading && this.rows.length === 0, (el) => el.child(div().p(8).text_color(t.dim).child("No revisions."))))
           .child(this.renderBottom(t, font)));
   }
 }
