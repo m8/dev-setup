@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Link Herdr mods and layouts, and merge custom keybindings into ~/.config/herdr-app/keys.json.
+# Link Herdr mods, generate layouts/essentials.json from Herdr's current main.json,
+# and merge custom keybindings into ~/.config/herdr-app/keys.json.
 # Skips automatically if Herdr is not installed on this machine.
 
 set -euo pipefail
@@ -27,16 +28,16 @@ for m in "$MOD"/mods/*/; do
   link "$HERDR/mods/$name" "$MOD/mods/$name"
 done
 
-for l in "$MOD"/layouts/*.json; do
-  [ -e "$l" ] || continue
-  name=$(basename "$l")
-  link "$HERDR/layouts/$name" "$l"
-done
-
 if have python3; then
+  python3 "$MOD/build-layout.py" "$HERDR/layouts/main.json" "$HERDR/layouts/essentials.json"
   python3 "$MOD/install-keys.py" "$MOD/keys.json" "$HERDR/keys.json"
 else
-  warn "python3 is missing: skipped merging Herdr keybindings"
+  warn "python3 is missing: skipped building essentials layout and merging keybindings"
+fi
+
+# Switch to essentials layout if Herdr is currently running.
+if [ -S "$HERDR/herdr-app.sock" ] && have herdr-app; then
+  herdr-app do layout.switch --name essentials >/dev/null 2>&1 || true
 fi
 
 have pdftoppm || warn "pdftoppm (poppler-utils) is missing: essentials PDF preview needs it"

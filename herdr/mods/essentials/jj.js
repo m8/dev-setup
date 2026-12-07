@@ -84,8 +84,9 @@ function shortAgo(ago) {
 }
 
 export class Jj {
-  init(_p, cx) {
+  init(p, cx) {
     this.closed = false;
+    this.bare = Boolean(p?.bare);
     this.loc = { cwd: null, on: null };
     this.locKey = "";
     this.revsetId = "default";
@@ -433,7 +434,7 @@ export class Jj {
     const folder = this.loc.cwd ? this.loc.cwd.split(/[\\/]/).pop() : "";
 
     return v_flex().id("jj-panel").track_focus(this.handle).size_full().min_h(0)
-      .rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border)
+      .bg(t.background).when(!this.bare, (el) => el.rounded(10).overflow_hidden().border_1().border_color(t.border))
       .text_size(12).text_color(t.foreground)
       .on_mouse_down("left", () => { if (!this.prompt) this.handle.focus(); })
       .on_key_down((e, cx) => {
