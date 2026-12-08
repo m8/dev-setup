@@ -67,6 +67,29 @@ export function currentRemainingMs(st) {
   return Math.max(0, st.endAt - Date.now());
 }
 
+function rolloverDay(st) {
+  const today = todayKey();
+  if (st.day === today) return st;
+  const tasks = (st.tasks ?? []).filter((t) => !t.finished);
+  const activeTaskId = tasks.some((t) => t.id === st.activeTaskId)
+    ? st.activeTaskId
+    : (tasks[0]?.id ?? null);
+  const next = {
+    ...st,
+    day: today,
+    completedToday: 0,
+    cycleCount: 0,
+    tasks,
+    activeTaskId,
+  };
+  if (!st.running) {
+    next.mode = "focus";
+    next.remainingMs = durationMs(next, "focus");
+    next.endAt = null;
+  }
+  return next;
+}
+
 export async function loadPomoState() {
   if (checking()) return;
   try {
@@ -74,18 +97,15 @@ export async function loadPomoState() {
     if (!raw) return;
     const saved = JSON.parse(raw);
     const base = defaultState();
-    const sameDay = saved.day === base.day;
-    const merged = {
+    let merged = {
       ...base,
       ...saved,
-      day: base.day,
       running: false,
       endAt: null,
-      completedToday: sameDay ? (saved.completedToday ?? 0) : 0,
-      cycleCount: sameDay ? (saved.cycleCount ?? 0) : 0,
       durations: { ...base.durations, ...(saved.durations ?? {}) },
       tasks: Array.isArray(saved.tasks) ? saved.tasks : [],
     };
+    merged = rolloverDay(merged);
     if (!merged.remainingMs || merged.remainingMs <= 0) {
       merged.remainingMs = durationMs(merged);
     }
@@ -154,9 +174,13 @@ function advancePhase(st, completed) {
   return next;
 }
 
-// Called every second by Host while running (even when the Pomo panel is hidden).
+// Called every second by Host (even when the Pomo panel is hidden).
 export function tickPomo() {
-  const st = getState();
+  let st = getState();
+  if (st.day !== todayKey()) {
+    st = rolloverDay(st);
+    saveState(st, true);
+  }
   if (!st.running || !st.endAt) return false;
   const rem = st.endAt - Date.now();
   if (rem <= 0) {
