@@ -101,7 +101,7 @@ export class Viewer {
         this.visible = getSavedPage(this.fileKey);
       }
       try { this.show(await this.load(cx), cx); this.status = null; }
-      catch (e) { this.error = String(e?.message ?? e); }
+      catch (e) { this.error = String(e?.message ?? e); this.status = null; }
       finally { cx.notify(); }
       this.follow(cx);
       cx.spawn(async (cx) => {
@@ -206,8 +206,8 @@ export class Viewer {
         if (window()?.visible === false) continue;
         let key;
         try { key = await stamp(this.file, this.on); } catch { continue; }
-        if (key === this.key) { pending = null; if (this.conflict) { this.conflict = false; cx.notify(); } continue; }
-        if (key !== pending) { pending = key; continue; }
+        if (key === this.key && !this.error) { pending = null; if (this.conflict) { this.conflict = false; cx.notify(); } continue; }
+        if (this.ready && key !== pending) { pending = key; continue; }
         if (this.dirty) { pending = null; if (!this.conflict) { this.conflict = true; cx.notify(); } continue; }
         try {
           const next = await this.load(cx);
@@ -236,10 +236,21 @@ export class Viewer {
   }
 
   revert(cx) {
+    if (this.reloading) return;
+    this.reloading = true;
+    this.error = null;
+    if (!this.ready && this.kind !== "text") this.status = this.on ? `Copying from ${this.on}…` : "Loading…";
+    cx.notify();
     cx.spawn(async (cx) => {
-      try { this.show(await this.load(cx), cx); }
-      catch (e) { notify({ title: `Cannot read ${base(this.file)}`, body: String(e?.message ?? e), level: "error" }); }
-      cx.notify();
+      try { this.show(await this.load(cx), cx); this.status = null; }
+      catch (e) {
+        this.status = null;
+        this.error = String(e?.message ?? e);
+        notify({ title: `Cannot read ${base(this.file)}`, body: this.error, level: "error" });
+      } finally {
+        this.reloading = false;
+        cx.notify();
+      }
     });
   }
 
@@ -353,6 +364,7 @@ export class Viewer {
         .child(this.button(t, "out", "−", zi > 0, "Zoom out", () => { this.zoom = ZOOMS[zi - 1]; }))
         .child(this.button(t, "fit", this.zoom === 1 ? "Fit" : `${Math.round(this.zoom * 100)}%`, this.zoom !== 1, "Back to fit", () => { this.zoom = 1; }))
         .child(this.button(t, "in", "+", zi < ZOOMS.length - 1, "Zoom in", () => { this.zoom = ZOOMS[zi + 1]; }))))
+      .when(this.kind !== "text", (el) => el.child(this.button(t, "reload", "↻", !this.reloading, "Reload file", (cx) => this.revert(cx))))
       .when(Boolean(this.on), (el) => el.child(this.button(t, "dl", svg("mods/essentials/download.svg").size(14), true, "Download to ~/Downloads", (cx) => {
         const { file, on } = this;
         cx.spawn(async () => {

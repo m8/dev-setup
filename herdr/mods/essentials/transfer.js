@@ -2,7 +2,16 @@
 import { exec, hc, home, appHome, writeTextFile } from "herdr";
 
 const LONG = 600000;
-const SCP = ["-r", "-p", "-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--"];
+const COPY_TIMEOUT = 25000;
+const STAT_TIMEOUT = 8000;
+const SCP = [
+  "-r", "-p", "-q",
+  "-o", "BatchMode=yes",
+  "-o", "ConnectTimeout=8",
+  "-o", "ServerAliveInterval=5",
+  "-o", "ServerAliveCountMax=2",
+  "--",
+];
 
 export const base = (p) => p.replace(/\/+$/, "").split("/").pop();
 export const extOf = (p) => { const b = base(p), i = b.lastIndexOf("."); return i > 0 ? b.slice(i + 1).toLowerCase() : ""; };
@@ -63,19 +72,24 @@ function hash(s) {
 const ownCache = () => must(exec("sh", ["-c", 'mkdir -p "$1" && chmod 700 "$1"', "cache", cacheDir()]), "Cannot make the cache folder");
 
 export async function stamp(path, on) {
-  const r = await must(exec("stat", ["-c", "%Y %s", "--", path], { on }), "Cannot read this file");
+  const r = await must(exec("stat", ["-c", "%Y %s", "--", path], { on, timeout: STAT_TIMEOUT }), "Cannot read this file");
   return hash(`${on ?? ""}\0${path}\0${r.stdout.trim()}`);
 }
 
 export async function localCopy(path, on, key) {
   const dir = cacheDir(), out = `${dir}/${key}.${extOf(path) || "bin"}`;
   await ownCache();
-  if ((await exec("test", ["-s", out])).code === 0) return out;
-  const part = `${out}.part`;
-  if (on) await must(exec("scp", [...SCP, `${await sshTarget(on)}:${path}`, part], { timeout: LONG }), "scp failed");
-  else await must(exec("cp", ["--", path, part], { timeout: LONG }), "cp failed");
-  await must(exec("mv", ["-f", "--", part, out]), "Cannot keep the copy");
-  return out;
+  if ((await exec("test", ["-s", out], { timeout: STAT_TIMEOUT })).code === 0) return out;
+  const part = `${out}.${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.part`;
+  try {
+    if (on) await must(exec("scp", [...SCP, `${await sshTarget(on)}:${path}`, part], { timeout: COPY_TIMEOUT }), "scp failed (timed out or disconnected)");
+    else await must(exec("cp", ["--", path, part], { timeout: COPY_TIMEOUT }), "cp failed");
+    await must(exec("mv", ["-f", "--", part, out], { timeout: STAT_TIMEOUT }), "Cannot keep the copy");
+    return out;
+  } catch (e) {
+    exec("rm", ["-f", "--", part]).catch(() => {});
+    throw e;
+  }
 }
 
 export async function saveText(path, on, text) {
@@ -89,7 +103,7 @@ export async function saveText(path, on, text) {
 }
 
 export function prune() {
-  exec("find", [cacheDir(), "-type", "f", "-mtime", "+7", "-delete"]).catch(() => {});
+  exec("find", [cacheDir(), "-type", "f", "-mtime", "+1", "-delete"]).catch(() => {});
 }
 
 export async function pdfInfo(file, max) {
