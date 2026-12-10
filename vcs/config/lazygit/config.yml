@@ -1,4 +1,4 @@
-# Managed by dev-setup (vcs/setup.sh).
+# Managed by dev-setup (vcs/setup.sh) -> ~/.config/lazygit/config.yml.
 git:
   pagers:
     - colorArg: always

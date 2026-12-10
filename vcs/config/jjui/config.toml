@@ -1,0 +1,41 @@
+# Managed by dev-setup (vcs/setup.sh) -> ~/.config/jjui/config.toml.
+# Preview pane shows unified delta diffs; pressing `d` opens full-screen diffnav
+# (file tree + side-by-side delta) and `q` returns to jjui.
+
+[preview]
+show_at_start = true
+position = "auto"
+width_percentage = 50.0
+revision_command = [
+  "show",
+  "--color",
+  "always",
+  "-r",
+  "$change_id",
+  "--config",
+  "ui.diff-formatter=delta-unified",
+]
+file_command = [
+  "diff",
+  "--color",
+  "always",
+  "-r",
+  "$change_id",
+  "$file",
+  "--config",
+  "ui.diff-formatter=delta-unified",
+]
+
+[[actions]]
+name = "revisions.diff"
+desc = "diff"
+lua = '''
+jj_interactive("diff", "-r", context.change_id())
+'''
+
+[[actions]]
+name = "revisions.details.diff"
+desc = "diff"
+lua = '''
+jj_interactive("diff", "-r", context.change_id(), context.file())
+'''

@@ -1,0 +1,24 @@
+# Managed by dev-setup (vcs/setup.sh) -> ~/.config/jj/conf.d/diffnav.toml.
+# Personal [user] stays untouched in ~/.config/jj/config.toml.
+# Uses diffnav (GitHub PR file tree + side-by-side delta) for `jj diff` / `jj show`,
+# and unified delta for `jjui` preview panes.
+
+[merge-tools.delta-unified]
+program = "delta"
+diff-expected-exit-codes = [0, 1]
+diff-args = [
+  "--width", "$width",
+  "--features=-side-by-side",
+  "$left", "$right",
+]
+
+[[--scope]]
+--when.commands = ["status"]
+[--scope.ui]
+paginate = "never"
+
+[[--scope]]
+--when.commands = ["diff", "show"]
+[--scope.ui]
+pager = "diffnav"
+diff-formatter = ":git"

@@ -1,8 +1,12 @@
-# GitHub-dark side-by-side delta configuration included from ~/.gitconfig.
+# GitHub-dark delta + diffnav configuration included from ~/.gitconfig.
 # Personal settings ([user], credentials) stay in ~/.gitconfig untouched.
 
 [core]
 	pager = delta
+
+[pager]
+	diff = diffnav
+	show = diffnav
 
 [interactive]
 	diffFilter = delta --color-only
