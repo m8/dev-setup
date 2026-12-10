@@ -148,6 +148,12 @@ require("lazy").setup({
     dependencies = { "nvim-tree/nvim-web-devicons" },
     opts = {
       enhanced_diff_hl = true,
+      file_history_panel = {
+        win_config = {
+          position = "left",
+          width = 38,
+        },
+      },
       keymaps = {
         view = { { "n", "q", "<cmd>DiffviewClose<cr>", { desc = "Close diff view" } } },
         file_panel = { { "n", "q", "<cmd>DiffviewClose<cr>", { desc = "Close diff view" } } },
