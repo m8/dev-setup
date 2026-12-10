@@ -140,7 +140,36 @@ require("lazy").setup({
     "MeanderingProgrammer/render-markdown.nvim",
     ft = { "markdown" },
     dependencies = { "nvim-tree/nvim-web-devicons" },
-    opts = {},
+    opts = {
+      sign = { enabled = false },
+      heading = {
+        sign = false,
+        icons = { "", "", "", "", "", "" },
+        position = "inline",
+        backgrounds = {},
+      },
+      bullet = {
+        icons = { "•", "◦", "▪", "▫" },
+      },
+      checkbox = {
+        unchecked = { icon = "󰄱 ", highlight = "RenderMarkdownUnchecked" },
+        checked = {
+          icon = "󰱒 ",
+          highlight = "RenderMarkdownChecked",
+          scope_highlight = "RenderMarkdownCheckedText",
+        },
+      },
+      code = {
+        sign = false,
+        width = "block",
+        min_width = 60,
+        left_pad = 2,
+        right_pad = 2,
+        border = "thin",
+      },
+      dash = { width = 78 },
+      pipe_table = { preset = "round" },
+    },
   },
   {
     "sindrets/diffview.nvim",
@@ -255,6 +284,31 @@ local function colors()
   hl(0, "DiffviewDiffDelete", { fg = "#3c3c3c" })
   hl(0, "DiffviewDiffDeleteDim", { fg = "#3c3c3c" })
   hl(0, "Folded", { fg = c.dim, bg = "#22252a" })
+
+  -- Clean GitHub/Obsidian-style Markdown highlights (render-markdown.nvim)
+  hl(0, "RenderMarkdownH1", { fg = c.bright, bold = true })
+  hl(0, "RenderMarkdownH2", { fg = "#79C0FF", bold = true })
+  hl(0, "RenderMarkdownH3", { fg = "#9CDCFE", bold = true })
+  hl(0, "RenderMarkdownH4", { fg = c.text, bold = true })
+  hl(0, "RenderMarkdownH5", { fg = c.dim, bold = true })
+  hl(0, "RenderMarkdownH6", { fg = c.dim, bold = true })
+  hl(0, "@markup.heading.1.markdown", { fg = c.bright, bold = true })
+  hl(0, "@markup.heading.2.markdown", { fg = "#79C0FF", bold = true })
+  hl(0, "@markup.heading.3.markdown", { fg = "#9CDCFE", bold = true })
+  hl(0, "@markup.heading.4.markdown", { fg = c.text, bold = true })
+  hl(0, "@markup.heading.5.markdown", { fg = c.dim, bold = true })
+  hl(0, "@markup.heading.6.markdown", { fg = c.dim, bold = true })
+  for i = 1, 6 do hl(0, "RenderMarkdownH" .. i .. "Bg", { bg = "NONE" }) end
+  hl(0, "RenderMarkdownCode", { bg = "#23272E" })
+  hl(0, "RenderMarkdownCodeInline", { fg = "#CE9178", bg = "#262A32" })
+  hl(0, "RenderMarkdownBullet", { fg = c.gray })
+  hl(0, "RenderMarkdownQuote", { fg = c.gray })
+  hl(0, "RenderMarkdownDash", { fg = "#3C3C3C" })
+  hl(0, "RenderMarkdownUnchecked", { fg = c.gray })
+  hl(0, "RenderMarkdownChecked", { fg = c.git_new })
+  hl(0, "RenderMarkdownCheckedText", { fg = c.gray, strikethrough = true })
+  hl(0, "RenderMarkdownTableHead", { fg = "#9CDCFE", bold = true })
+  hl(0, "RenderMarkdownTableRow", { fg = "#484F58" })
 
   -- Tab bar (lua/tabs.lua): the open tab has the editor background, the others are gray
   -- on a darker bar; unsaved tabs are yellow, preview tabs are in italics
