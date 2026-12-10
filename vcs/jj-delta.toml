@@ -1,0 +1,6 @@
+# Managed by dev-setup (vcs/setup.sh). Personal [user] stays in ~/.config/jj/config.toml.
+# Uses delta (configured via ~/.gitconfig -> vcs/delta.gitconfig) for clean GitHub-style diffs.
+
+[ui]
+diff-formatter = ":git"
+pager = ["delta", "--paging=always"]

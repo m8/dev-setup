@@ -1,0 +1,5 @@
+# Managed by dev-setup (vcs/setup.sh).
+git:
+  pagers:
+    - colorArg: always
+      pager: delta --dark --paging=never --line-numbers

@@ -151,8 +151,14 @@ require("lazy").setup({
       file_history_panel = {
         win_config = {
           position = "left",
-          width = 38,
+          width = 42,
         },
+      },
+      hooks = {
+        diff_buf_win_enter = function()
+          vim.opt_local.wrap = false
+          vim.opt_local.colorcolumn = ""
+        end,
       },
       keymaps = {
         view = { { "n", "q", "<cmd>DiffviewClose<cr>", { desc = "Close diff view" } } },
@@ -239,6 +245,16 @@ local function colors()
   hl(0, "MiniDiffSignAdd", { fg = c.bar_add })
   hl(0, "MiniDiffSignChange", { fg = c.bar_change })
   hl(0, "MiniDiffSignDelete", { fg = c.bar_del })
+
+  -- Subtle GitHub-dark diff tints (replaces harsh solid red/green blocks in Diffview)
+  hl(0, "DiffAdd", { bg = "#1c3326" })
+  hl(0, "DiffDelete", { bg = "#351d20", fg = "#6e4044" })
+  hl(0, "DiffChange", { bg = "#1b2836" })
+  hl(0, "DiffText", { bg = "#2d5239" })
+  hl(0, "DiffviewDiffAddAsDelete", { bg = "#351d20" })
+  hl(0, "DiffviewDiffDelete", { fg = "#3c3c3c" })
+  hl(0, "DiffviewDiffDeleteDim", { fg = "#3c3c3c" })
+  hl(0, "Folded", { fg = c.dim, bg = "#22252a" })
 
   -- Tab bar (lua/tabs.lua): the open tab has the editor background, the others are gray
   -- on a darker bar; unsaved tabs are yellow, preview tabs are in italics

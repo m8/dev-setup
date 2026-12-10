@@ -2,8 +2,8 @@
 # Set up this Linux machine by running per-folder setup scripts.
 #
 # Usage: ./install [--packages | --core] [module ...]
-#   module ...  modules to run (default: nvim tmux herdr)
-#               available: packages nvim tmux herdr
+#   module ...  modules to run (default: nvim tmux vcs herdr)
+#               available: packages nvim tmux vcs herdr
 #   --packages  run packages/setup.sh first (apt: core CLI + TeX Live, requires sudo)
 #   --core      run packages/setup.sh --core first (apt: core CLI only, skip TeX Live)
 #
@@ -14,7 +14,7 @@
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 
-DEFAULT_MODULES=(nvim tmux herdr)
+DEFAULT_MODULES=(nvim tmux vcs herdr)
 
 RUN_PACKAGES=0
 CORE_ONLY=0

@@ -48,7 +48,7 @@ link() {
   echo "linked $dst -> $src"
 }
 
-# unpack <dir> <url> <sha256>: download a .tar.gz release, verify SHA-256, and unpack into <dir>.
+# unpack <dir> <url> <sha256>: download a .tar.gz or .zip release, verify SHA-256, and unpack into <dir>.
 # Skips if <dir> already exists. Unwraps a single top-level directory automatically.
 unpack() {
   local dir=$1 url=$2 sha=$3 work file got
@@ -62,7 +62,18 @@ unpack() {
   got=$(sha256sum "$file" | cut -d' ' -f1)
   [ "$got" = "$sha" ] || die "SHA-256 mismatch for $url (got $got)"
   mkdir "$work/x"
-  tar -xzf "$file" -C "$work/x"
+  case $file in
+    *.zip)
+      if have unzip; then
+        unzip -q "$file" -d "$work/x"
+      elif have python3; then
+        python3 -m zipfile -e "$file" "$work/x"
+      else
+        die "unzip or python3 is required to unpack $file"
+      fi
+      ;;
+    *) tar -xzf "$file" -C "$work/x" ;;
+  esac
   local top=("$work/x"/*)
   if [ ${#top[@]} -eq 1 ] && [ -d "${top[0]}" ]; then
     mv "${top[0]}" "$dir"

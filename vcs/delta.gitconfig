@@ -1,0 +1,32 @@
+# GitHub-dark side-by-side delta configuration included from ~/.gitconfig.
+# Personal settings ([user], credentials) stay in ~/.gitconfig untouched.
+
+[core]
+	pager = delta
+
+[interactive]
+	diffFilter = delta --color-only
+
+[delta]
+	dark = true
+	navigate = true
+	side-by-side = true
+	line-numbers = true
+	syntax-theme = Visual Studio Dark+
+	plus-style = syntax "#1c3326"
+	plus-emph-style = syntax "#2d5239"
+	minus-style = syntax "#381c20"
+	minus-emph-style = syntax "#64292e"
+	line-numbers-minus-style = "#c74e39"
+	line-numbers-plus-style = "#73c991"
+	line-numbers-zero-style = "#6e7681"
+	hunk-header-style = file line-number syntax
+	hunk-header-decoration-style = "#3c3c3c" box
+	file-style = bold "#ffffff"
+	file-decoration-style = "#3c3c3c" ul
+
+[merge]
+	conflictStyle = zdiff3
+
+[diff]
+	colorMoved = default
