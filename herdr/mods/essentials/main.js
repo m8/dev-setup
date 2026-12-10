@@ -2,12 +2,10 @@
 //  1. Smart Ctrl+Shift+Arrow navigation (panes first, then tabs/spaces)
 //  2. Ctrl+Tab Alt+Tab-style toggle to the most recently used tab (across spaces)
 //  3. Document viewer in a right split / tab when Ctrl-clicking file links (link.js + viewer.js)
-//  4. Jujutsu (jj) right-side panel toggled with Ctrl+Shift+J (jj.js)
-//  5. Pomofocus right-side panel toggled with Ctrl+Shift+M (pomo.js)
+//  4. Pomofocus right-side panel toggled with Ctrl+Shift+M (pomo.js)
 import { View, div } from "gpui-kit";
 import { spaces, panes, focused, run, layout, props, nextCommand, checking } from "herdr";
 import { Viewer } from "./viewer.js";
-import { Jj } from "./jj.js";
 import { Pomo, PomoChip, loadPomoState, tickPomo } from "./pomo.js";
 
 function find(node, id) {
@@ -33,7 +31,6 @@ class Host {
         if (this.closed) break;
         if (cmd.startsWith("go_")) await this.smartGo(cmd.slice(3), cx);
         else if (cmd === "last") this.switchLast();
-        else if (cmd === "jj") this.toggleSidePanel("jj");
         else if (cmd === "pomo") this.toggleSidePanel("pomo");
       }
     });
@@ -112,7 +109,7 @@ class Host {
 export default class Essentials extends View {
   init(given, cx) {
     const p = props() ?? given;
-    this.face = p?.jj ? new Jj() : p?.pomo ? new Pomo() : p?.pomoChip ? new PomoChip() : p?.file ? new Viewer() : new Host();
+    this.face = p?.pomo ? new Pomo() : p?.pomoChip ? new PomoChip() : p?.file ? new Viewer() : new Host();
     this.face.init(p ?? {}, cx);
   }
   render(cx) { return this.face.render(cx); }

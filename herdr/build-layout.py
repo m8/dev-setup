@@ -1,7 +1,7 @@
 """Generate Herdr's essentials layout dynamically from the currently shipped main.json.
 
 Re-run after any Herdr update (via ./herdr/setup.sh) to pick up Herdr's latest UI
-while keeping link_handlers, the jj & pomo right panels, the top-right Pomodoro button
+while keeping link_handlers, the pomo right panel, the top-right Pomodoro button
 next to Files/Changes, and the essentials command host.
 """
 import json
@@ -75,7 +75,7 @@ def build_tabs_mod(herdr_dir: Path) -> bool:
     if sync_anchor in patched:
         patched = patched.replace(
             sync_anchor,
-            sync_anchor + '\n    if (now === "pomo" || now === "jj") return;',
+            sync_anchor + '\n    if (now === "pomo") return;',
             1,
         )
     patched = patched.replace(
@@ -117,7 +117,7 @@ if "essentials" not in handlers:
     handlers.insert(0, "essentials")
 data["link_handlers"] = handlers
 
-# 2. Add jj and pomo blocks to the right-side panel stack (matching sibling bare prop)
+# 2. Add pomo block to the right-side panel stack (matching sibling bare prop)
 panel_body = find_node(data, "panel-body")
 if panel_body and isinstance(panel_body.get("children"), list):
     children = panel_body["children"]
@@ -125,14 +125,13 @@ if panel_body and isinstance(panel_body.get("children"), list):
         isinstance(c.get("content"), dict) and c["content"].get("props", {}).get("bare")
         for c in children
     )
-    for block_id in ("jj", "pomo"):
-        if not any(c.get("id") == block_id for c in children):
-            props = {block_id: True, "bare": True} if use_bare else {block_id: True}
-            children.append({
-                "id": block_id,
-                "type": "block",
-                "content": {"mod": "essentials", "props": props},
-            })
+    if not any(c.get("id") == "pomo" for c in children):
+        props = {"pomo": True, "bare": True} if use_bare else {"pomo": True}
+        children.append({
+            "id": "pomo",
+            "type": "block",
+            "content": {"mod": "essentials", "props": props},
+        })
 
 # 3. Place the Pomofocus button right next to Files and Changes in the top-right bar
 #    (generated live from Herdr's shipped sheet-tabs; falls back to a left chip if upstream changes)
