@@ -143,6 +143,19 @@ require("lazy").setup({
     opts = {},
   },
   {
+    "sindrets/diffview.nvim",
+    cmd = { "DiffviewOpen", "DiffviewClose", "DiffviewFileHistory" },
+    dependencies = { "nvim-tree/nvim-web-devicons" },
+    opts = {
+      enhanced_diff_hl = true,
+      keymaps = {
+        view = { { "n", "q", "<cmd>DiffviewClose<cr>", { desc = "Close diff view" } } },
+        file_panel = { { "n", "q", "<cmd>DiffviewClose<cr>", { desc = "Close diff view" } } },
+        file_history_panel = { { "n", "q", "<cmd>DiffviewClose<cr>", { desc = "Close diff view" } } },
+      },
+    },
+  },
+  {
     "lervag/vimtex",
     lazy = false, -- vimtex must not be lazy-loaded
     init = function()
@@ -283,6 +296,11 @@ map("n", "<leader>gc", function() require("vcs").commit_file() end, { desc = "Co
 map("n", "<leader>gC", function() require("vcs").commit_all() end, { desc = "Commit all changes" })
 map("n", "<leader>gs", function() require("vcs").status() end, { desc = "Status / changed files" })
 map("n", "<leader>gd", function() require("mini.diff").toggle_overlay(0) end, { desc = "Show changes in this file" })
+map("n", "<leader>gD", function()
+  local view = require("diffview.lib").get_current_view()
+  vim.cmd(view and "DiffviewClose" or "DiffviewOpen")
+end, { desc = "Changed files + side-by-side diff" })
+map("n", "<leader>gh", "<cmd>DiffviewFileHistory %<cr>", { desc = "File history + diff" })
 map("n", "<leader>gm", function() require("vcs").describe() end, { desc = "Describe @ (message)" })
 map("n", "<leader>gn", function() require("vcs").new_change() end, { desc = "New change (jj new)" })
 map("n", "<leader>gq", function() require("vcs").squash() end, { desc = "Squash @ into parent" })

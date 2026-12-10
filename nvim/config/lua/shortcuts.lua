@@ -88,6 +88,8 @@ local sections = {
     { "Space g c", "Commit only this file (jj commit <file>)" },
     { "Space g C", "Commit all changes" },
     { "Space g s", "Changed files picker (status)" },
+    { "Space g D", "Changed files + side-by-side diff (q closes)" },
+    { "Space g h", "File history + side-by-side diff (q closes)" },
     { "Space g d", "Show the changes in this file (old text inline)" },
     { "Space g m", "Describe current change @ (or amend in git)" },
     { "Space g n", "Start a new change (jj new)" },
