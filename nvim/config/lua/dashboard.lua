@@ -171,6 +171,7 @@ end
 
 function M.setup()
   vim.api.nvim_create_autocmd("VimEnter", {
+    nested = true,
     callback = function()
       if vim.fn.argc() == 0 then
         M.open(false)
