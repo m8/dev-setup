@@ -22,8 +22,10 @@ class Host {
   init(_props, cx) {
     this.closed = false;
     this.history = [];
+    this.rightClickSet = new Set();
     if (checking()) return;
     this.recordActive();
+    this.syncRightClick();
     loadPomoState();
     cx.spawn(async (cx) => {
       while (!this.closed) {
@@ -100,8 +102,22 @@ class Host {
     }
   }
 
+  syncRightClick() {
+    for (const p of panes()) {
+      if (!p.terminal || this.rightClickSet.has(p.terminal)) continue;
+      const prog = `${p.program?.key ?? ""} ${p.program?.name ?? ""}`;
+      if (/nvim|neovim/i.test(prog)) {
+        this.rightClickSet.add(p.terminal);
+        run("terminal.right_click", { to: "program", terminal: p.terminal });
+      }
+    }
+  }
+
   render() {
-    if (!checking()) this.recordActive();
+    if (!checking()) {
+      this.recordActive();
+      this.syncRightClick();
+    }
     return div();
   }
 }

@@ -80,6 +80,9 @@ function M.attach(bufnr)
   vim.keymap.set("n", "<LeftRelease>", M.click, o)
   -- the first click already opened or closed a folder, so a double click only opens files
   vim.keymap.set("n", "<2-LeftMouse>", function() M.open(false) end, o)
+  vim.keymap.set("n", "<RightMouse>", function() require("tree_menu").open(true) end, o)
+  vim.keymap.set("n", "<RightRelease>", "<Nop>", o)
+  vim.keymap.set("n", "m", function() require("tree_menu").open(false) end, o)
   vim.keymap.set("n", "<CR>", function() M.open(true) end, o)
   -- mini.clue misses the tree buffer, so add the Space menu here
   vim.schedule(function()

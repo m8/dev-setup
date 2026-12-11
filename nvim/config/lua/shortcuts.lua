@@ -38,6 +38,7 @@ local sections = {
   { "File tree (Space e)", {
     { "click", "Preview a file (the next click replaces it)" },
     { "double click  Enter", "Open the file as a normal tab" },
+    { "right click  m", "Context menu (new, rename, delete, copy/paste, path)" },
     { "click a folder", "Open or close it" },
     { "a", "New file (end the name with / for a folder)" },
     { "r  d", "Rename / delete" },
