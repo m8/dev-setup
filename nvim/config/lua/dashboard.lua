@@ -7,8 +7,8 @@ local items = {
   { icon = "󰈞 ", label = "Find file",      key = "Space f f", run = function() require("mini.pick").builtin.files() end },
   { icon = "󰋚 ", label = "Recent files",   key = "Space f o", run = function() require("mini.extra").pickers.oldfiles() end },
   { icon = "󰍉 ", label = "Search text",    key = "Space /",   run = function() require("mini.pick").builtin.grep_live() end },
-  { icon = "󰊢 ", label = "Changed files",  key = "Space g c", run = function() require("mini.extra").pickers.git_files({ scope = "modified" }) end },
-  { icon = " ", label = "Lazygit",        key = "Space g g", run = function() require("lazygit_float").open() end },
+  { icon = "󰊢 ", label = "Changed files",  key = "Space g D", run = function() vim.cmd("DiffviewOpen") end },
+  { icon = " ", label = "jjui / Lazygit", key = "Space g g", run = function() require("vcs").tui() end },
   { icon = "󰌌 ", label = "Shortcuts",      key = "Space ?",   run = function() require("shortcuts").open() end },
 }
 
@@ -161,6 +161,14 @@ function M.open(open_tree)
   end
 end
 
+local function find_readme(dir)
+  for _, name in ipairs({ "README.md", "readme.md", "Readme.md", "README.MD", "README" }) do
+    local path = vim.fs.joinpath(dir, name)
+    if vim.uv.fs_stat(path) then return path end
+  end
+  return nil
+end
+
 function M.setup()
   vim.api.nvim_create_autocmd("VimEnter", {
     callback = function()
@@ -170,9 +178,27 @@ function M.setup()
         local dir = vim.fn.fnamemodify(vim.fn.argv(0), ":p")
         vim.cmd.cd(vim.fn.fnameescape(dir))
         local arg_buf = vim.api.nvim_get_current_buf()
-        M.open(true)
-        if vim.api.nvim_buf_is_valid(arg_buf) then
-          pcall(vim.api.nvim_buf_delete, arg_buf, { force = true })
+        local readme = find_readme(dir)
+        if readme then
+          local main_win = vim.api.nvim_get_current_win()
+          vim.cmd.edit(vim.fn.fnameescape(readme))
+          if vim.api.nvim_buf_is_valid(arg_buf) and arg_buf ~= vim.api.nvim_get_current_buf() then
+            pcall(vim.api.nvim_buf_delete, arg_buf, { force = true })
+          end
+          vim.schedule(function()
+            local ok, api = pcall(require, "nvim-tree.api")
+            if ok then
+              api.tree.open({ find_file = true })
+              if vim.api.nvim_win_is_valid(main_win) then
+                vim.api.nvim_set_current_win(main_win)
+              end
+            end
+          end)
+        else
+          M.open(true)
+          if vim.api.nvim_buf_is_valid(arg_buf) then
+            pcall(vim.api.nvim_buf_delete, arg_buf, { force = true })
+          end
         end
       end
     end,
