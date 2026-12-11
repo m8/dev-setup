@@ -37,8 +37,18 @@ function M.open(from_mouse)
 
   local is_root = (node.name == ".." or node.parent == nil)
   local is_dir = (node.nodes ~= nil)
+  local marked = api.marks.list()
+  local is_marked = (not is_root) and (api.marks.get(node) ~= nil)
   local items = {}
 
+  if #marked > 0 then
+    items[#items + 1] = { key = "D", label = string.format("Delete %d selected", #marked), danger = true, run = function() api.marks.bulk.delete() end }
+    items[#items + 1] = { key = "M", label = string.format("Move %d selected", #marked), run = function() api.marks.bulk.move() end }
+    items[#items + 1] = { key = "C", label = "Clear selection", run = function() api.marks.clear() end }
+  end
+  if not is_root then
+    items[#items + 1] = { key = "m", label = is_marked and "Unselect" or "Select", run = function() api.marks.toggle(node) end }
+  end
   if not is_dir and not is_root then
     items[#items + 1] = { key = "v", label = "Open in split", run = function() api.node.open.vertical(node) end }
   end
@@ -55,7 +65,7 @@ function M.open(from_mouse)
     items[#items + 1] = { key = "y", label = "Copy full path", run = function() api.fs.copy.absolute_path(node) end }
   end
 
-  local width = 26
+  local width = 28
   local lines = {}
   for _, it in ipairs(items) do
     local gap = math.max(2, width - #it.label - #it.key - 2)
