@@ -1,7 +1,7 @@
--- Git letters at the right edge of the file tree, like VS Code:
--- a file shows one letter (M changed, U new, A added, D deleted, R renamed, ! conflict),
--- a folder with changes inside shows one dot. nvim-tree's own git icons would show
--- one letter per kind of change on folders (S M R U), which is noisy.
+-- Git letters and submodule badges at the right edge of the file tree, like VS Code:
+-- a file shows one letter (M changed, U new, A added, D deleted, R renamed, ! conflict);
+-- a folder with changes inside shows one dot;
+-- a submodule / nested repo (folder with .git or .jj) shows a purple branch badge ().
 
 local Decorator = require("nvim-tree.api").Decorator
 local GitLetters = Decorator:extend()
@@ -14,7 +14,19 @@ local letter = {
   D = { str = "D", hl = { "TreeGitDeleted" } },
   C = { str = "!", hl = { "TreeGitDeleted" } },
   dot = { str = "•", hl = { "TreeGitModified" } },
+  sub = { str = "", hl = { "TreeSubmodule" } },
 }
+
+local repo_cache = {}
+local function is_nested_repo(node)
+  if node.type ~= "directory" or not node.parent or not node.absolute_path then return false end
+  local path = node.absolute_path
+  local cached = repo_cache[path]
+  if cached ~= nil then return cached end
+  local ok = (vim.uv.fs_stat(path .. "/.git") ~= nil) or (vim.uv.fs_stat(path .. "/.jj") ~= nil)
+  repo_cache[path] = ok
+  return ok
+end
 
 function GitLetters:new()
   self.enabled = true
@@ -33,19 +45,29 @@ local function file_letter(xy)
   if xy:find("M") or xy:find("T") then return letter.M end
 end
 
+local function dir_is_dirty(status)
+  if not status then return false end
+  for _, list in pairs(status.dir or {}) do
+    for _, xy in ipairs(list) do
+      if xy ~= "!!" then return true end
+    end
+  end
+  return status.file ~= nil and status.file ~= "!!"
+end
+
 function GitLetters:icons(node)
   local status = node.git_status
-  if not status then return nil end
-  if node.type == "directory" then -- also a git submodule, which git reports like a file
-    for _, list in pairs(status.dir or {}) do
-      for _, xy in ipairs(list) do
-        if xy ~= "!!" then return { letter.dot } end
-      end
+  if node.type == "directory" then
+    local out = {}
+    if is_nested_repo(node) then
+      table.insert(out, letter.sub)
     end
-    if status.file and status.file ~= "!!" then return { letter.dot } end
-    return nil
+    if dir_is_dirty(status) then
+      table.insert(out, letter.dot)
+    end
+    return #out > 0 and out or nil
   end
-  if status.file then
+  if status and status.file then
     local l = file_letter(status.file)
     return l and { l } or nil
   end

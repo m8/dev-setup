@@ -102,7 +102,7 @@ require("lazy").setup({
         decorators = { "Git", "Open", "Hidden", "Modified", "Bookmark", "Diagnostics", "Copied",
           require("tree_git_letters"), "Cut" },
       },
-      filters = { custom = { "\\.aux$", "\\.log$", "\\.fls$", "\\.fdb_latexmk$", "\\.synctex.gz$", "\\.out$", "\\.bbl$", "\\.blg$" } },
+      filters = { custom = { "^\\.git$", "^\\.jj$", "\\.aux$", "\\.log$", "\\.fls$", "\\.fdb_latexmk$", "\\.synctex.gz$", "\\.out$", "\\.bbl$", "\\.blg$" } },
     } end,
   },
   {
@@ -262,6 +262,7 @@ local function colors()
   hl(0, "TreeGitModified", { fg = c.git_mod })
   hl(0, "TreeGitNew", { fg = c.git_new })
   hl(0, "TreeGitDeleted", { fg = c.git_del })
+  hl(0, "TreeSubmodule", { fg = "#A074C4" })
   hl(0, "NvimTreeIndentMarker", { fg = c.gray })
   for kind, color in pairs({ Dirty = c.git_mod, Staged = c.git_new, New = c.git_new, Renamed = c.git_new,
     Merge = c.git_del, Deleted = c.git_del, Ignored = c.gray }) do

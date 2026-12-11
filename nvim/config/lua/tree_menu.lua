@@ -37,6 +37,10 @@ function M.open(from_mouse)
 
   local is_root = (node.name == ".." or node.parent == nil)
   local is_dir = (node.nodes ~= nil)
+  local is_repo = is_dir and node.absolute_path and (
+    vim.uv.fs_stat(node.absolute_path .. "/.git") ~= nil
+    or vim.uv.fs_stat(node.absolute_path .. "/.jj") ~= nil
+  )
   local marked = api.marks.list()
   local is_marked = (not is_root) and (api.marks.get(node) ~= nil)
   local items = {}
@@ -45,6 +49,15 @@ function M.open(from_mouse)
     items[#items + 1] = { key = "D", label = string.format("Delete %d selected", #marked), danger = true, run = function() api.marks.bulk.delete() end }
     items[#items + 1] = { key = "M", label = string.format("Move %d selected", #marked), run = function() api.marks.bulk.move() end }
     items[#items + 1] = { key = "C", label = "Clear selection", run = function() api.marks.clear() end }
+  end
+  if is_repo then
+    local has_jj = vim.uv.fs_stat(node.absolute_path .. "/.jj") ~= nil
+    items[#items + 1] = { key = "g", label = has_jj and "Open jjui here" or "Open lazygit here", run = function() require("vcs").tui_at(node.absolute_path) end }
+  end
+  if is_dir and not is_root then
+    items[#items + 1] = { key = ">", label = "Set as root", run = function() api.tree.change_root_to_node(node) end }
+  elseif is_root then
+    items[#items + 1] = { key = "-", label = "Parent folder", run = function() api.tree.change_root_to_parent() end }
   end
   if not is_root then
     items[#items + 1] = { key = "m", label = is_marked and "Unselect" or "Select", run = function() api.marks.toggle(node) end }

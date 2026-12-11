@@ -19,25 +19,28 @@ local function current_dir()
   return vim.fn.getcwd()
 end
 
-local function detect_repo()
-  local start = current_dir()
+local function detect_repo(start_dir)
+  local start = start_dir or current_dir()
   local jj_dir = vim.fs.find(".jj", { path = start, upward = true })[1]
-  if jj_dir then
+  local git_dir = vim.fs.find(".git", { path = start, upward = true })[1]
+  local jj_root = jj_dir and vim.fs.dirname(jj_dir) or nil
+  local git_root = git_dir and vim.fs.dirname(git_dir) or nil
+  -- Pick whichever repo root is closest (submodule-aware); prefer jj on tie (colocated repo).
+  if jj_root and (not git_root or #jj_root >= #git_root) then
     local exe = find_exe("jj")
     if not exe then
       vim.notify("jj repository detected, but jj is not in PATH", vim.log.levels.ERROR)
       return nil
     end
-    return { kind = "jj", root = vim.fs.dirname(jj_dir), exe = exe }
+    return { kind = "jj", root = jj_root, exe = exe }
   end
-  local git_dir = vim.fs.find(".git", { path = start, upward = true })[1]
-  if git_dir then
+  if git_root then
     local exe = find_exe("git")
     if not exe then
       vim.notify("git is not installed", vim.log.levels.ERROR)
       return nil
     end
-    return { kind = "git", root = vim.fs.dirname(git_dir), exe = exe }
+    return { kind = "git", root = git_root, exe = exe }
   end
   vim.notify("Not inside a jj or git repository", vim.log.levels.WARN)
   return nil
@@ -497,9 +500,9 @@ function M.log()
   open_float_lines(repo.kind .. " log", lines)
 end
 
--- Space g g: open jjui (or jj log) in jj repos; lazygit in git repos
-function M.tui()
-  local repo = detect_repo()
+-- Space g g (and tree right-click on submodules): open jjui in jj repos, lazygit in git repos
+function M.tui_at(dir)
+  local repo = detect_repo(dir)
   if not repo then return end
   if repo.kind == "jj" then
     local jjui = find_exe("jjui")
@@ -509,8 +512,17 @@ function M.tui()
       M.log()
     end
   else
-    require("lazygit_float").open()
+    local lg = find_exe("lazygit")
+    if lg then
+      open_term_float({ lg }, repo.root)
+    else
+      require("lazygit_float").open()
+    end
   end
+end
+
+function M.tui()
+  M.tui_at(nil)
 end
 
 return M
