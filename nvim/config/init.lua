@@ -443,7 +443,7 @@ local function close_tab(bang)
   end
   if vim.bo[buf].filetype == "dashboard" and editors == 0 then
     run_cmd(bang and "qall!" or "qall")
-  elseif vim.bo[buf].buftype ~= "" or not vim.bo[buf].buflisted or editors > 1 then
+  elseif (vim.bo[buf].buftype ~= "" and vim.bo[buf].filetype ~= "mediaview") or not vim.bo[buf].buflisted or editors > 1 then
     run_cmd(bang and "quit!" or "quit")
   elseif #vim.fn.getbufinfo({ buflisted = 1 }) <= 1 then
     run_cmd(bang and "qall!" or "qall")
@@ -471,5 +471,6 @@ vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter", "CursorHold" }, {
   end,
 })
 require("dashboard").setup()
+require("media_view").setup()
 vim.cmd([[cnoreabbrev <expr> q getcmdtype() == ':' && getcmdline() == 'q' ? 'CloseTab' : 'q']])
 vim.cmd([[cnoreabbrev <expr> wq getcmdtype() == ':' && getcmdline() == 'wq' ? 'WriteCloseTab' : 'wq']])

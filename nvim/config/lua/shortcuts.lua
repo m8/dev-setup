@@ -22,10 +22,11 @@ local sections = {
     { "Space f R", "Preview replacements across files in the working directory" },
     { "In the replace panel", "Tab to Replace, review matches, then Esc and \\r to apply" },
   } },
-  { "Inline AI agent & Markdown", {
+  { "Inline AI agent, Markdown & Media", {
     { "Space a", "Fill `agent: ...` line, or open inline prompt (works on selection too)" },
     { "Space A", "Fill all `agent: ...` markers in this file" },
     { "Space m", "Toggle inline Markdown rendering" },
+    { "(open PDF / image)", "Renders inline (j/k page, +/- zoom, g goto, r reload, q close)" },
   } },
   { "Inside a search list", {
     { "type text", "Filter the list" },
